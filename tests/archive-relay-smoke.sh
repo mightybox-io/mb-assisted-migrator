@@ -248,8 +248,26 @@ for outcome in success failure; do
     echo 'Partial replacement recovery was accepted' >&2; exit 1
   fi
   test ! -e "$fixture/rollback/restored"
-  "$ROOT_DIR/bin/mb-migrator" rollback --target-root="$fixture/target" \
-    --rollback-dir="$fixture/rollback" --yes > "$T/replacement-rollback-$outcome.log" 2>&1
+  recovery_id="$(printf '%s' "$sha|dest@test|22|$fixture/target" | sha256sum | cut -c1-20)"
+  recovery_remote="$T/home/.local/state/mb-migrator/archive-relay/$recovery_id"
+  mkdir -p "$recovery_remote/runner" "$recovery_remote/archive"
+  cp -R "$ROOT_DIR/bin" "$ROOT_DIR/lib" "$ROOT_DIR/providers" "$ROOT_DIR/VERSION" "$recovery_remote/runner/"
+  cp "$T/backup.zip" "$recovery_remote/archive/backup.zip"
+  mv "$fixture/rollback" "$recovery_remote/rollback-test"
+  printf '%s\n' "$recovery_remote/rollback-test" > "$recovery_remote/current-rollback"
+  for attempt in first retry; do
+    if [[ "$attempt" == retry ]]; then
+      cp "$ROOT_DIR/lib/replacement-hold.php" "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+    fi
+    "$ROOT_DIR/bin/mb-migrator" archive-recover --destination=dest@test \
+      --target-root="$fixture/target" --archive-sha256="$sha" \
+      --run-id=019a4dc8-d9ff-73f2-8e98-2e6905994c10 --expected-url=https://destination.example.test \
+      --destination-identity="$T/destination-key" --destination-known-hosts="$T/destination-known-hosts" \
+      --json > "$T/recovery-$outcome-$attempt.json"
+    grep -q '"status":"rolled_back"' "$T/recovery-$outcome-$attempt.json"
+    resets="$(grep -c 'db reset' "$T/wp-calls")"
+    if [[ "$attempt" == first ]]; then resets_before_retry="$resets"; else [[ "$resets" == "$resets_before_retry" ]]; fi
+  done
   test "$(cat "$fixture/target/wp-content/uploads/before.txt")" = previous-content
   test "$(cat "$fixture/target/wp-content/plugins/previous/plugin.php")" = previous-plugin
   test ! -e "$fixture/target/wp-content/plugins/sample"

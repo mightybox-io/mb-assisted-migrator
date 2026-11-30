@@ -69,13 +69,9 @@ replacement_copy_content() {
 }
 
 replacement_rollback() {
-  local target="$1" saved="$2" hold="$1/wp-content/mu-plugins/mb-migrator-replacement-hold.php" check
-  [[ "$(cat "$saved/snapshot-ready")" == replacement-v1 ]] || die "Replacement snapshot is unavailable"
-  [[ "$(php -r 'echo hash_file("sha256", $argv[1]);' "$saved/database-before.sql")" == "$(cat "$saved/database-before.sha256")" ]] || die "Replacement database snapshot changed"
-  [[ -d "$saved/full-content" && ! -L "$saved/full-content" ]] || die "Replacement file snapshot is unavailable"
-  php "$ROOT_DIR/lib/replacement-files.php" "$saved/full-content" > "$saved/files-check.json" || die "Replacement snapshot inventory failed"
-  cmp -s "$saved/files-before.json" "$saved/files-check.json" || die "Replacement file snapshot changed"
-  rm -f "$saved/files-check.json"
+  local target="$1" saved="$2" hold="$1/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+  [[ -d "$target/wp-content" && ! -L "$target/wp-content" ]] || die "Recovery content root is unsafe"
+  replacement_validate_snapshot "$saved"
   [[ ! -L "$target/wp-content/mu-plugins" ]] || die "Recovery MU directory is unsafe"
   if [[ -e "$hold" || -L "$hold" ]]; then
     if [[ -L "$hold" ]] || ! cmp -s "$ROOT_DIR/lib/replacement-hold.php" "$hold"; then
@@ -90,11 +86,27 @@ replacement_rollback() {
   wp_in_root "$target" --skip-plugins --skip-themes db reset --yes || die "Recovery database reset failed"
   wp_in_root "$target" --skip-plugins --skip-themes db import "$saved/database-before.sql" || die "Recovery database import failed"
   rsync -rlp --checksum --delete --exclude=/mu-plugins/mb-migrator-replacement-hold.php "$saved/full-content/" "$target/wp-content/" || die "Recovery file restore failed"
+  replacement_verify_recovered "$target" "$saved"
+  touch "$saved/restored"
+  rm -f "$hold"
+}
+
+replacement_validate_snapshot() {
+  local saved="$1"
+  [[ "$(cat "$saved/snapshot-ready")" == replacement-v1 ]] || die "Replacement snapshot is unavailable"
+  [[ "$(php -r 'echo hash_file("sha256", $argv[1]);' "$saved/database-before.sql")" == "$(cat "$saved/database-before.sha256")" ]] || die "Replacement database snapshot changed"
+  [[ -d "$saved/full-content" && ! -L "$saved/full-content" ]] || die "Replacement file snapshot is unavailable"
+  php "$ROOT_DIR/lib/replacement-files.php" "$saved/full-content" > "$saved/files-check.json" || die "Replacement snapshot inventory failed"
+  cmp -s "$saved/files-before.json" "$saved/files-check.json" || die "Replacement file snapshot changed"
+  rm -f "$saved/files-check.json"
+}
+
+replacement_verify_recovered() {
+  local target="$1" saved="$2" check
+  [[ -d "$target/wp-content" && ! -L "$target/wp-content" ]] || die "Recovery content root is unsafe"
   [[ -z "$(rsync -rlpn --checksum --delete --itemize-changes --exclude=/mu-plugins/mb-migrator-replacement-hold.php "$saved/full-content/" "$target/wp-content/")" ]] || die "Recovered files differ from the snapshot"
   check="$saved/database-recovered.sql"
   (set +o posix; ulimit -f 1048576; wp_in_root "$target" --skip-plugins --skip-themes db export "$check" --skip-comments --skip-dump-date --order-by-primary --hex-blob) || die "Recovery database verification failed or exceeded its limit"
   cmp -s "$saved/database-before.sql" "$check" || die "Recovered database differs from the snapshot"
   rm -f "$check"
-  touch "$saved/restored"
-  rm -f "$hold"
 }

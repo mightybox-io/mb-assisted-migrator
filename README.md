@@ -1195,3 +1195,16 @@ clear a failed run or mark it successful simply because the CLI rollback returne
 WordPress in `/opt/wordpress`, WP-CLI, MariaDB, PHP and rsync. It creates a private
 database, applies partial replacement data, forces import failure and recovers two
 successive snapshots. Never run it on an existing database or provider site.
+
+### Verified previous-site recovery
+
+A failed `--replace-existing` archive restore keeps the complete pre-replacement
+snapshot and HTTP hold. `archive-recover` accepts the same pinned destination SSH
+material, archive SHA-256, target root, run ID and expected HTTPS URL as verification.
+It validates the retained helper bundle and snapshot, restores database and files,
+and emits a bound `rolled_back` receipt only after comparison and HTTP checks pass.
+A repeat after the durable restored marker verifies the recovered state without
+re-importing the database. An interrupted hold release can finish only when the
+hold still matches the retained helper. Missing, altered or incomplete evidence
+fails closed and remains available for support review. The application must save
+this proof before cleanup; cleanup failure must not cause another restore.

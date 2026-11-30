@@ -40,7 +40,18 @@ for iteration in one two; do
   if wp --path="$T/target" db import "$T/failure.sql" > "$T/import.log" 2>&1; then
     echo 'Expected real partial import failure' >&2; exit 1
   fi
-  replacement_rollback "$T/target" "$ROLLBACK_DIR"
+  remote="$T/remote-$iteration"
+  mkdir -p "$remote/runner" "$remote/archive"
+  cp -a "$ROOT_DIR/lib" "$remote/runner/"
+  printf fixture > "$remote/archive/backup.zip"
+  archive_sha="$(sha256sum "$remote/archive/backup.zip" | awk '{print $1}')"
+  helpers="$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | sha256sum | awk '{print $1}')"
+  for recovery_attempt in first replay; do
+    if [[ "$recovery_attempt" == replay ]]; then
+      cp "$ROOT_DIR/lib/replacement-hold.php" "$T/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+    fi
+    [[ "$(bash "$ROOT_DIR/lib/remote-archive-recovery.sh" "$remote" "$T/target" "$archive_sha" "$ROLLBACK_DIR" https://destination.example.test "$helpers")" == recovered ]]
+  done
   [[ "$(wp --path="$T/target" option get blogdescription)" == "previous-$iteration" ]]
   [[ "$(cat "$T/target/wp-content/uploads/before.txt")" == "media-$iteration" ]]
   [[ ! -e "$T/target/wp-content/uploads/new.txt" ]]
