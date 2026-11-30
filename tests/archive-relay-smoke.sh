@@ -243,6 +243,11 @@ for outcome in success failure; do
   test -f "$fixture/rollback/snapshot-ready"
   test ! -e "$fixture/target/wp-content/plugins/previous/plugin.php"
   rm -f "$T/fail-import"
+  if "$ROOT_DIR/bin/mb-migrator" rollback --target-root="$fixture/target" \
+    --rollback-dir="$fixture/rollback" --files-only --yes > "$T/replacement-files-only.log" 2>&1; then
+    echo 'Partial replacement recovery was accepted' >&2; exit 1
+  fi
+  test ! -e "$fixture/rollback/restored"
   "$ROOT_DIR/bin/mb-migrator" rollback --target-root="$fixture/target" \
     --rollback-dir="$fixture/rollback" --yes > "$T/replacement-rollback-$outcome.log" 2>&1
   test "$(cat "$fixture/target/wp-content/uploads/before.txt")" = previous-content

@@ -43,6 +43,7 @@ if [[ "$command_name" == rollback ]]; then
   [[ -f "$ROLLBACK_DIR/target-root" && "$(cat "$ROLLBACK_DIR/target-root")" == "$TARGET_ROOT" ]] || die "Rollback target does not match"
   [[ ! -e "$ROLLBACK_DIR/restored" ]] || die "Rollback has already been applied"
   if [[ -f "$ROLLBACK_DIR/replacement-mode" ]]; then
+    [[ "$FILES_ONLY" == 0 ]] || die "Replacement recovery requires the complete database and file snapshot"
     [[ -f "$ROLLBACK_DIR/snapshot-ready" ]] || die "Replacement snapshot did not finish; do not import a partial backup"
     confirm "Restore the complete pre-replacement database and content snapshot?" || die "Rollback cancelled"
     replacement_rollback "$TARGET_ROOT" "$ROLLBACK_DIR"
