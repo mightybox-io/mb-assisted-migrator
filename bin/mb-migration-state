@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/util.sh"
 source "$ROOT_DIR/lib/native-db.sh"
 source "$ROOT_DIR/lib/wp-cli.sh"
+source "$ROOT_DIR/lib/replacement.sh"
 set_log_context state setup
 command_name="${1:-}"; [[ $# -eq 0 ]] || shift
 if [[ "$command_name" == --help || -z "$command_name" ]]; then
@@ -41,6 +42,13 @@ guard="$TARGET_ROOT/wp-content/mu-plugins/mb-migrator-safety.php"
 if [[ "$command_name" == rollback ]]; then
   [[ -f "$ROLLBACK_DIR/target-root" && "$(cat "$ROLLBACK_DIR/target-root")" == "$TARGET_ROOT" ]] || die "Rollback target does not match"
   [[ ! -e "$ROLLBACK_DIR/restored" ]] || die "Rollback has already been applied"
+  if [[ -f "$ROLLBACK_DIR/replacement-mode" ]]; then
+    [[ -f "$ROLLBACK_DIR/snapshot-ready" ]] || die "Replacement snapshot did not finish; do not import a partial backup"
+    confirm "Restore the complete pre-replacement database and content snapshot?" || die "Rollback cancelled"
+    replacement_rollback "$TARGET_ROOT" "$ROLLBACK_DIR"
+    log "Replacement rollback verified against the pre-import database and file snapshot."
+    exit 0
+  fi
   # Validate the complete additions manifest before deleting anything.
   while IFS= read -r -d '' path; do
     case "/$path/" in *'/../'*|*'/./'*|*'//'*) die "Unsafe rollback path" ;; esac
