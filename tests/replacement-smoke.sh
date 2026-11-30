@@ -80,4 +80,15 @@ if (set -e; replacement_prepare "$T/target") > "$T/export.log" 2>&1; then
 fi
 test ! -e "$ROLLBACK_DIR/snapshot-ready"
 test "$(cat "$T/target/wp-content/uploads/shared.txt")" = second-content
+# Sparse files must be budgeted by logical size, not allocated disk blocks.
+mkdir -p "$T/sparse-target/wp-content/uploads"
+# shellcheck disable=SC2016 # PHP variables must remain literal.
+php -r '$f=fopen($argv[1], "w"); ftruncate($f, 1073741824); fclose($f);' "$T/sparse-target/wp-content/uploads/large.bin"
+ROLLBACK_DIR="$T/sparse-snapshot"
+rollback_prepare "$T/sparse-target"
+if (replacement_prepare "$T/sparse-target") > "$T/sparse.log" 2>&1; then
+  echo 'Oversized sparse content was accepted' >&2; exit 1
+fi
+grep -q 'bounded capacity budget' "$T/sparse.log"
+test ! -e "$T/sparse-target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
 printf 'replacement snapshot and recovery smoke passed (simulated database)\n'
