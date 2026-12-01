@@ -1104,7 +1104,11 @@ The archive route now parses posts/pages directly from the checksum-bound ZIP SQ
 before any destination command, without executing that SQL. Verification compares
 IDs, type, status, slug, title, body, excerpt, parent and menu order after the exact
 source-to-destination URL substitution. Missing, additional or changed rows fail
-both held and released verification. Receipts expose only a count and SHA-256.
+both held and released verification. The sole additional-row exception is a new,
+empty `post` auto-draft created by WordPress Dashboard's Quick Draft during admin
+review (empty slug, body and excerpt, zero parent and menu order). Rows already
+in the archive are never exempted; new drafts with content still fail. Receipts
+expose only the archive content count and SHA-256.
 This covers posts/pages, not arbitrary plugin tables or custom post types.
 
 The supported SQL subset is a single backtick-quoted `*_posts` CREATE TABLE and
