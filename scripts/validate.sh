@@ -38,11 +38,14 @@ php -l lib/wpengine-zip.php
 php -l lib/archive-file-policy.php
 php -l lib/archive-content.php
 php -l lib/archive-normalization.php
+php -l lib/replacement-hold.php
+php -l lib/replacement-files.php
 
 printf 'Running ShellCheck...\n'
 shellcheck -x -S warning "${shell_files[@]}"
 
 smoke_suites=(
+  tests/replacement-smoke.sh
   tests/archive-evidence-smoke.sh
   tests/archive-file-policy-smoke.sh
   tests/archive-relay-smoke.sh

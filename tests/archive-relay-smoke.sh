@@ -43,7 +43,8 @@ case "$*" in
   *'db query SELECT 1'*) echo 1 ;;
   *'db prefix'*) echo wp_ ;;
   *'db export '*) while [[ "$1" != export ]]; do shift; done; printf 'CREATE TABLE old_table (`id` int);\n' > "$2" ;;
-  *'db import '*) exit 0 ;;
+  *'db reset --yes'*) exit 0 ;;
+  *'db import '*) [[ ! -f "$ARCHIVE_RELAY_TEST_ROOT/fail-import" ]] ;;
   *'search-replace '*--format=count*) echo 0 ;;
   *'search-replace '*) exit 0 ;;
   *'cache flush'*) exit 0 ;;
@@ -217,4 +218,59 @@ if "$ROOT_DIR/bin/mb-migrator" archive-verify --destination=dest@test \
 fi
 grep -q '"status":"failed"' "$T/corrupt.json"
 grep -q '"files":false' "$T/corrupt.json"
+# Exercise replacement through the real restore entry point, including a failed import.
+for outcome in success failure; do
+  fixture="$T/replacement-$outcome"
+  mkdir -p "$fixture/target/wp-content/plugins/previous" "$fixture/target/wp-content/uploads"
+  printf '<?php\n' > "$fixture/target/wp-config.php"
+  printf previous-plugin > "$fixture/target/wp-content/plugins/previous/plugin.php"
+  printf previous-content > "$fixture/target/wp-content/uploads/before.txt"
+  if [[ "$outcome" == failure ]]; then touch "$T/fail-import"; fi
+  result=0
+  MB_MIGRATOR_ARCHIVE_POLICY="$fixture/policy.json" MB_MIGRATOR_ARCHIVE_SHA256="$sha" \
+    "$ROOT_DIR/bin/mb-migrator" restore "$T/backup.zip" --provider=wpengine \
+      --target-root="$fixture/target" --stage-dir="$fixture/stage" --rollback-dir="$fixture/rollback" \
+      --old-url=https://source.example.test --new-url=https://destination.example.test \
+      --search-replace --db-import=yes --mu-plugins=skip --root-extras=skip \
+      --cleanup=no --safety=enable --replace-existing --yes > "$T/replacement-$outcome.log" 2>&1 || result=$?
+  if [[ "$outcome" == success ]]; then
+    test "$result" -eq 0
+    test ! -e "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+  else
+    test "$result" -ne 0
+    test -f "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+  fi
+  test -f "$fixture/rollback/snapshot-ready"
+  test ! -e "$fixture/target/wp-content/plugins/previous/plugin.php"
+  rm -f "$T/fail-import"
+  if "$ROOT_DIR/bin/mb-migrator" rollback --target-root="$fixture/target" \
+    --rollback-dir="$fixture/rollback" --files-only --yes > "$T/replacement-files-only.log" 2>&1; then
+    echo 'Partial replacement recovery was accepted' >&2; exit 1
+  fi
+  test ! -e "$fixture/rollback/restored"
+  recovery_id="$(printf '%s' "$sha|dest@test|22|$fixture/target" | sha256sum | cut -c1-20)"
+  recovery_remote="$T/home/.local/state/mb-migrator/archive-relay/$recovery_id"
+  mkdir -p "$recovery_remote/runner" "$recovery_remote/archive"
+  cp -R "$ROOT_DIR/bin" "$ROOT_DIR/lib" "$ROOT_DIR/providers" "$ROOT_DIR/VERSION" "$recovery_remote/runner/"
+  cp "$T/backup.zip" "$recovery_remote/archive/backup.zip"
+  mv "$fixture/rollback" "$recovery_remote/rollback-test"
+  printf '%s\n' "$recovery_remote/rollback-test" > "$recovery_remote/current-rollback"
+  for attempt in first retry; do
+    if [[ "$attempt" == retry ]]; then
+      cp "$ROOT_DIR/lib/replacement-hold.php" "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+    fi
+    "$ROOT_DIR/bin/mb-migrator" archive-recover --destination=dest@test \
+      --target-root="$fixture/target" --archive-sha256="$sha" \
+      --run-id=019a4dc8-d9ff-73f2-8e98-2e6905994c10 --expected-url=https://destination.example.test \
+      --destination-identity="$T/destination-key" --destination-known-hosts="$T/destination-known-hosts" \
+      --json > "$T/recovery-$outcome-$attempt.json"
+    grep -q '"status":"rolled_back"' "$T/recovery-$outcome-$attempt.json"
+    resets="$(grep -c 'db reset' "$T/wp-calls")"
+    if [[ "$attempt" == first ]]; then resets_before_retry="$resets"; else [[ "$resets" == "$resets_before_retry" ]]; fi
+  done
+  test "$(cat "$fixture/target/wp-content/uploads/before.txt")" = previous-content
+  test "$(cat "$fixture/target/wp-content/plugins/previous/plugin.php")" = previous-plugin
+  test ! -e "$fixture/target/wp-content/plugins/sample"
+  test ! -e "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+done
 printf 'archive relay smoke test passed\n'

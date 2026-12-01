@@ -260,7 +260,18 @@ try {
         if (! is_array($actual) || array_keys($actual) !== array_keys(array_values($actual))) {
             contentFail();
         }
-        if (canonicalContent($actual, $old, $old) !== $expected) {
+        $actual = canonicalContent($actual, $old, $old);
+        $expectedIds = array_column($expected, 'ID');
+        // WordPress Dashboard's Quick Draft creates an empty auto-draft during
+        // admin-login review. Only additional, empty scratch posts are ignored;
+        // every archived row and every new substantive row remains verified.
+        $actual = array_values(array_filter($actual, static fn (array $row): bool =>
+            in_array($row['ID'], $expectedIds, true)
+            || $row['post_type'] !== 'post' || $row['post_status'] !== 'auto-draft'
+            || $row['post_name'] !== '' || $row['post_content'] !== '' || $row['post_excerpt'] !== ''
+            || $row['post_parent'] !== '0' || $row['menu_order'] !== '0'
+        ));
+        if ($actual !== $expected) {
             contentFail();
         }
     }

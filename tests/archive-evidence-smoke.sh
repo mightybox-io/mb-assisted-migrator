@@ -8,7 +8,9 @@ sha="$(sha256sum "$T/backup.zip" | cut -d' ' -f1)"
 php "$ROOT_DIR/lib/archive-content.php" inspect "$T/backup.zip" "$sha" https://source.test https://destination.test > "$T/expected"
 php "$ROOT_DIR/lib/archive-content.php" verify "$T/backup.zip" "$sha" https://source.test https://destination.test < "$T/actual.json" > "$T/actual"
 cmp "$T/expected" "$T/actual"
-for file in corrupt empty; do
+php "$ROOT_DIR/lib/archive-content.php" verify "$T/backup.zip" "$sha" https://source.test https://destination.test < "$T/dashboard.json" > "$T/dashboard"
+cmp "$T/expected" "$T/dashboard"
+for file in corrupt empty replaced-with-scratch scratch-post_content scratch-post_excerpt scratch-post_name scratch-post_status scratch-post_type scratch-post_parent scratch-menu_order scratch-ID; do
   if php "$ROOT_DIR/lib/archive-content.php" verify "$T/backup.zip" "$sha" https://source.test https://destination.test < "$T/$file.json"; then echo 'Bad content accepted' >&2; exit 1; fi
 done
 php "$ROOT_DIR/lib/archive-normalization.php" "$T/backup.zip" "$sha" | grep -q wpengine.mu.wpengine-common-v1

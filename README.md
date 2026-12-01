@@ -1104,7 +1104,11 @@ The archive route now parses posts/pages directly from the checksum-bound ZIP SQ
 before any destination command, without executing that SQL. Verification compares
 IDs, type, status, slug, title, body, excerpt, parent and menu order after the exact
 source-to-destination URL substitution. Missing, additional or changed rows fail
-both held and released verification. Receipts expose only a count and SHA-256.
+both held and released verification. The sole additional-row exception is a new,
+empty `post` auto-draft created by WordPress Dashboard's Quick Draft during admin
+review (empty slug, body and excerpt, zero parent and menu order). Rows already
+in the archive are never exempted; new drafts with content still fail. Receipts
+expose only the archive content count and SHA-256.
 This covers posts/pages, not arbitrary plugin tables or custom post types.
 
 The supported SQL subset is a single backtick-quoted `*_posts` CREATE TABLE and
@@ -1168,3 +1172,47 @@ under MightyBox #2370.
 ### Managed shell file collection
 
 Source collection and normalization scanning use regular temporary files with NUL-delimited directory entries, so managed SSH shells do not need `/dev/fd`. Root extras retain whitespace and newline characters; core files, migration artifacts, and root symlinks remain excluded. `tests/managed-shell-smoke.sh` exercises these boundaries; pass `--require-no-dev-fd` inside a restricted filesystem namespace to require the managed-shell condition. Relay verification and safety release use ordinary files and pipes on the remote host; profile argument construction runs on the intermediary.
+
+## Experimental replacement restore
+
+`archive-relay --replace-existing` explicitly overwrites an eligible destination.
+Keep application admission disabled until the matching worker version and provider
+acceptance are verified. The previous run must be fully released and cleaned.
+
+Replacement first installs an HTTP hold and captures a bounded private database
+and complete wp-content snapshot. The snapshot marker is written only after
+verification. File replacement prunes obsolete content while preserving managed
+symlinks and recognized platform plugins; the database is reset before import.
+Existing file and directory permissions are preserved during replacement,
+including platform-owned writable plugin/theme roots; new entries receive the
+normal migration permissions. Replacement does not require owning those roots
+or remove their sticky/group permission bits.
+The existing snapshot budget is 1 GiB with additional free-space headroom.
+External writers and direct database access must be stopped during replacement;
+an HTTP hold does not stop already-running requests or external jobs.
+
+A failed started restore retains its hold and evidence. Operator rollback verifies
+the saved database hash and file inventory before restoring, and verifies recovered
+files and a deterministic database export before removing the hold. Incomplete or
+altered snapshots are rejected. Application reconciliation is separate: do not
+clear a failed run or mark it successful simply because the CLI rollback returned.
+
+`tests/replacement-smoke.sh` exercises simulated database failure and tampering.
+`tests/archive-relay-smoke.sh` exercises the restore entry point.
+`tests/replacement-real-db.sh` is an opt-in disposable-container test requiring
+WordPress in `/opt/wordpress`, WP-CLI, MariaDB, PHP and rsync. It creates a private
+database, applies partial replacement data, forces import failure and recovers two
+successive snapshots. Never run it on an existing database or provider site.
+
+### Verified previous-site recovery
+
+A failed `--replace-existing` archive restore keeps the complete pre-replacement
+snapshot and HTTP hold. `archive-recover` accepts the same pinned destination SSH
+material, archive SHA-256, target root, run ID and expected HTTPS URL as verification.
+It validates the retained helper bundle and snapshot, restores database and files,
+and emits a bound `rolled_back` receipt only after comparison and HTTP checks pass.
+A repeat after the durable restored marker verifies the recovered state without
+re-importing the database. An interrupted hold release can finish only when the
+hold still matches the retained helper. Missing, altered or incomplete evidence
+fails closed and remains available for support review. The application must save
+this proof before cleanup; cleanup failure must not cause another restore.

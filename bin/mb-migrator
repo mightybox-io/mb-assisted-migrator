@@ -40,6 +40,10 @@ case "${1:-}" in
     shift
     exec "$SCRIPT_DIR/mb-archive-relay" "$@"
     ;;
+  archive-recover)
+    shift
+    exec "$SCRIPT_DIR/mb-archive-recover" "$@"
+    ;;
   archive-verify)
     shift
     exec "$SCRIPT_DIR/mb-archive-verify" "$@"

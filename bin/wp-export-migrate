@@ -18,6 +18,7 @@ source "$ROOT_DIR/providers/legacy-mightybox.sh"
 source "$ROOT_DIR/providers/wordpress-package.sh"
 source "$ROOT_DIR/providers/wpengine.sh"
 source "$ROOT_DIR/lib/rollback.sh"
+source "$ROOT_DIR/lib/replacement.sh"
 set_log_context restore setup
 
 COMMAND="${1:-}"
@@ -155,6 +156,7 @@ MIGRATE_CONFIG=0
 CLEANUP_MODE="ask"
 ROLLBACK_DIR=""
 SAFETY_MODE="preserve"
+REPLACE_EXISTING=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -172,6 +174,7 @@ while [[ $# -gt 0 ]]; do
     --include-mu-plugins) MU_PLUGINS_MODE="copy" ;;
     --root-extras=*) ROOT_EXTRAS_MODE="${1#*=}" ;;
     --replace-managed-symlinks) REPLACE_MANAGED_SYMLINKS=1 ;;
+    --replace-existing) REPLACE_EXISTING=1 ;;
     --db-import=*) DB_IMPORT_MODE="${1#*=}" ;;
     --target-db-method=*) TARGET_DB_METHOD="${1#*=}" ;;
     --import-db) DB_IMPORT_MODE="yes" ;;
@@ -200,6 +203,9 @@ case "$DB_IMPORT_MODE" in ask|yes|no) ;; *) die "--db-import must be ask, yes, o
 case "$TARGET_DB_METHOD" in auto|wp-cli|native) ;; *) die "--target-db-method must be auto, wp-cli, or native" ;; esac
 case "$SAFETY_MODE" in preserve|enable) ;; *) die "--safety must be preserve or enable" ;; esac
 case "$CLEANUP_MODE" in ask|yes|no) ;; *) die "--cleanup must be ask, yes, or no" ;; esac
+if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
+  [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "Replacement requires the protected archive relay policy"
+fi
 if [[ "$DB_IMPORT_MODE" != "no" && "$DRY_RUN" -ne 1 ]]; then
   IMPORT_DB=1
 fi
@@ -369,11 +375,18 @@ if [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" && "$DRY_RUN" -ne 1 ]]; then
 fi
 if [[ "$DRY_RUN" -ne 1 ]]; then
   rollback_prepare "$TARGET_ROOT"
+  if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
+    replacement_prepare "$TARGET_ROOT"
+  fi
   if [[ "$SAFETY_MODE" == "enable" ]]; then
     "$ROOT_DIR/bin/mb-migrator" safety enable "--target-root=$TARGET_ROOT"
   fi
 fi
-merge_wp_content "$STAGE_DIR/$PROVIDER_WEB_ROOT/wp-content" "$TARGET_ROOT/wp-content"
+if [[ "$REPLACE_EXISTING" -eq 1 && "$DRY_RUN" -ne 1 ]]; then
+  replacement_copy_content "$STAGE_DIR/$PROVIDER_WEB_ROOT/wp-content" "$TARGET_ROOT/wp-content"
+else
+  merge_wp_content "$STAGE_DIR/$PROVIDER_WEB_ROOT/wp-content" "$TARGET_ROOT/wp-content"
+fi
 if [[ "${#PROVIDER_ROOT_EXTRA_FILES[@]}" -gt 0 ]]; then
   copy_web_root_files "$STAGE_DIR/$PROVIDER_WEB_ROOT" "$TARGET_ROOT" "${PROVIDER_ROOT_EXTRA_FILES[@]}"
 fi
@@ -397,6 +410,11 @@ if [[ "$MIGRATE_CONFIG" -eq 1 ]]; then
 fi
 
 set_log_phase database
+if [[ "$REPLACE_EXISTING" -eq 1 && "$DRY_RUN" -ne 1 ]]; then
+  wp_in_root "$TARGET_ROOT" --skip-plugins --skip-themes db reset --yes
+  SKIP_DB_BACKUP=1
+  TARGET_DB_METHOD=wp-cli
+fi
 wpcli_maybe_import_db "$TARGET_ROOT" "$DB_OUTPUT" "$SKIP_DB_BACKUP" "$DB_IMPORT_MODE" 0
 
 if [[ "$SEARCH_REPLACE" -eq 1 ]]; then
@@ -406,6 +424,9 @@ if [[ "$SEARCH_REPLACE" -eq 1 ]]; then
 fi
 
 if [[ "$DRY_RUN" -ne 1 ]]; then
+  if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
+    rm -f "$TARGET_ROOT/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+  fi
   "$ROOT_DIR/bin/mb-migrator" safety status "--target-root=$TARGET_ROOT" --files-only
   log "Rollback retained outside the document root: $ROLLBACK_DIR"
   report "Rollback directory: $ROLLBACK_DIR"

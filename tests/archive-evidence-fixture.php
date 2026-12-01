@@ -14,6 +14,12 @@ $z->close();
 $actual = array_combine($fields, $row);
 $actual['post_content'] = 'https://destination.test/a';
 file_put_contents($dir.'/actual.json', json_encode([$actual]));
+$scratch = ['ID' => '2', 'post_type' => 'post', 'post_status' => 'auto-draft', 'post_name' => '', 'post_title' => 'Auto Draft', 'post_content' => '', 'post_excerpt' => '', 'post_parent' => '0', 'menu_order' => '0'];
+file_put_contents($dir.'/dashboard.json', json_encode([$actual, $scratch]));
+foreach (['post_content' => 'Unsaved content', 'post_excerpt' => 'Excerpt', 'post_name' => 'slug', 'post_status' => 'draft', 'post_type' => 'page', 'post_parent' => '1', 'menu_order' => '1', 'ID' => '1'] as $key => $value) {
+    file_put_contents($dir.'/scratch-'.$key.'.json', json_encode([$actual, array_replace($scratch, [$key => $value])]));
+}
+file_put_contents($dir.'/replaced-with-scratch.json', json_encode([array_replace($scratch, ['ID' => '1'])]));
 $actual['post_title'] = 'corrupted';
 file_put_contents($dir.'/corrupt.json', json_encode([$actual]));
 file_put_contents($dir.'/empty.json', '[]');

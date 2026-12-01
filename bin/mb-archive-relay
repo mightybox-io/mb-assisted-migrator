@@ -31,6 +31,7 @@ provider=""; destination=""; target_root=""; expected_sha=""; old_url=""; new_ur
 destination_port=22; destination_identity=""; destination_known_hosts=""
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/mb-migrator/archive-relay"
 recover_stale_lock=no
+replace_existing=no
 restore_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -45,6 +46,7 @@ while [[ $# -gt 0 ]]; do
     --destination-known-hosts=*) destination_known_hosts="${1#*=}" ;;
     --state-dir=*) state_dir="${1#*=}" ;;
     --recover-stale-lock) recover_stale_lock=yes ;;
+    --replace-existing) replace_existing=yes; restore_args+=(--replace-existing) ;;
     --rollback-dir=*|--stage-dir=*) die "Archive relay owns its private destination state" ;;
     --mu-plugins=*|--include-mu-plugins|--root-extras=*|--db-import=*|--import-db|--no-import-db|--skip-db-import)
       die "Archive relay owns provider cleanup and database import policy" ;;
@@ -128,7 +130,7 @@ phase preflight
 target_output="$(ssh "${dest_ssh[@]}" "$destination" bash -s -- "$target_root" < "$ROOT_DIR/lib/remote-target.sh" 2>/dev/null)" || die "Destination preflight failed"
 value_for() { printf '%s\n' "$target_output" | awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); print; exit}'; }
 [[ "$(value_for wp_state)" == installed ]] || die "Destination WordPress is unavailable"
-[[ "$(value_for content_state)" == clean ]] || die "Destination is not a fresh eligible WordPress site"
+[[ "$(value_for content_state)" == clean || ( "$replace_existing" == yes && "$(value_for content_state)" == modified ) ]] || die "Destination is not a fresh eligible WordPress site"
 available_kb="$(value_for available_kb)"; [[ "$available_kb" =~ ^[0-9]+$ ]] || die "Destination free space is unavailable"
 required_kb=$(( (expanded_bytes * 2 + 1023) / 1024 + 524288 ))
 [[ "$available_kb" -ge "$required_kb" ]] || die "Destination does not have the conservative transfer and rollback capacity"
@@ -154,6 +156,10 @@ printf -v restore_command 'MB_MIGRATOR_ARCHIVE_POLICY=%q MB_MIGRATOR_ARCHIVE_SHA
   "$remote/archive-file-policy.json" "$expected_sha" "$restore_command"
 for arg in "${restore_args[@]}"; do printf -v restore_command '%s %q' "$restore_command" "$arg"; done
 lock_retain=yes; phase restore
+# Persist the recovery location before invoking a command that can partially
+# import. A failed restore must not hide its rollback directory from operators.
+printf -v marker_command 'umask 077; printf "%%s\n" %q > %q' "$rollback_dir" "$remote/current-rollback"
+ssh "${dest_ssh[@]}" "$destination" "$marker_command" || die "Rollback location could not be recorded before restore"
 printf -v login_command 'bash -lc %q' "$restore_command"
 ssh "${dest_ssh[@]}" "$destination" "$login_command"
 printf -v marker_command 'umask 077; printf "%%s\n" %q > %q' "$rollback_dir" "$remote/current-rollback"

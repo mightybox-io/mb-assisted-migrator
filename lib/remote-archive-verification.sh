@@ -61,6 +61,14 @@ else
   [[ ! -e "$guard" && ! -L "$guard" ]] && safety=yes
 fi
 if [[ "$rollback_dir" =~ ^/[A-Za-z0-9._/-]+$ && -d "$rollback_dir" && ! -L "$rollback_dir" && -f "$rollback_dir/target-root" && ! -L "$rollback_dir/target-root" && "$(<"$rollback_dir/target-root")" == "$(cd "$target_root" && pwd -P)" && -f "$rollback_dir/added-files" && ! -L "$rollback_dir/added-files" && ! -e "$rollback_dir/restored" ]]; then rollback=yes; fi
+if [[ "$rollback" == yes && -f "$rollback_dir/replacement-mode" ]]; then
+  rollback=no
+  snapshot_check="$(mktemp "$state_root/snapshot-check.XXXXXX")"
+  if [[ -f "$rollback_dir/snapshot-ready" && -s "$rollback_dir/database-before.sql" && -f "$rollback_dir/database-before.sha256" && "$(hash_file "$rollback_dir/database-before.sql")" == "$(cat "$rollback_dir/database-before.sha256")" ]] \
+      && php "$state_root/runner/lib/replacement-files.php" "$rollback_dir/full-content" > "$snapshot_check" \
+      && cmp -s "$rollback_dir/files-before.json" "$snapshot_check"; then rollback=yes; fi
+  rm -f "$snapshot_check"
+fi
 printf 'archive=%s\nfiles=%s\nwordpress=%s\nurls=%s\nadministrator=%s\nserialized_urls=%s\nsafety=%s\nrollback=%s\n' "$archive" "$files" "$wordpress" "$urls" "$administrator" "$serialized_urls" "$safety" "$rollback"
 printf 'migrated_files_count=%s\ncontent_count=%s\nmedia_count=%s\n' "$migrated_files_count" "$content_count" "$media_count"
 printf 'administrator_count=%s\n' "${admin_count:-0}"
