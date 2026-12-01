@@ -65,8 +65,11 @@ replacement_copy_content() {
     # Category roots can be platform-owned sticky directories that the site
     # user may write into but cannot chmod. Preserve existing permissions;
     # --chmod still supplies safe permissions for newly created entries.
-    rsync -rlt --checksum --delete --no-perms --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
-      --no-owner --no-group --omit-dir-times "${excludes[@]}" "$source/$category/" "$target/$category/" || die "Replacement file copy failed"
+    # The restore itself uses umask 077 for private snapshots. rsync without
+    # --perms applies its umask to new public content, so narrow this override
+    # to the copy process; never weaken the surrounding private state mode.
+    (umask 022; rsync -rlt --checksum --delete --no-perms --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+      --no-owner --no-group --omit-dir-times "${excludes[@]}" "$source/$category/" "$target/$category/") || die "Replacement file copy failed"
   done
   rm -f "$ROLLBACK_DIR/replacement-links" "$ROLLBACK_DIR/replacement-plugins"
 }

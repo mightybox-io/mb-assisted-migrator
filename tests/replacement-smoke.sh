@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077 # Match the real restore's private-state defaults.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/mb-replacement-test.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
@@ -44,6 +45,9 @@ php -r 'foreach (array_slice($argv, 1) as $p) if ((fileperms($p) & 07777) !== 01
   "$T/target/wp-content/plugins" "$T/target/wp-content/themes"
 # shellcheck disable=SC2016
 php -r 'if ((fileperms($argv[1]) & 0777) !== 0644) exit(1);' "$T/target/wp-content/plugins/new/plugin.php"
+test "$(umask)" = 0077
+# shellcheck disable=SC2016
+php -r 'if ((fileperms($argv[1]) & 0777) !== 0600) exit(1);' "$ROLLBACK_DIR/database-before.sql"
 test ! -e "$T/target/wp-content/plugins/old/plugin.php"
 test -L "$T/target/wp-content/plugins/managed"
 test "$(cat "$T/managed/plugin.php")" = provider
