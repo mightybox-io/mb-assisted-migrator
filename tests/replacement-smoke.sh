@@ -26,6 +26,10 @@ esac
 WP
 chmod +x "$T/bin/wp"
 export PATH="$T/bin:$PATH"
+# Standard hosting owns these writable category roots. Replacement must not
+# strip their sticky/group permissions even when this test user owns them.
+mkdir -p "$T/target/wp-content/themes"
+chmod 1775 "$T/target/wp-content/plugins" "$T/target/wp-content/themes"
 source "$ROOT_DIR/lib/util.sh"
 source "$ROOT_DIR/lib/rollback.sh"
 source "$ROOT_DIR/lib/wp-cli.sh"
@@ -35,6 +39,11 @@ ROLLBACK_DIR="$T/snapshot-one"
 rollback_prepare "$T/target"
 replacement_prepare "$T/target"
 replacement_copy_content "$T/source" "$T/target/wp-content"
+# shellcheck disable=SC2016 # PHP variables must remain literal.
+php -r 'foreach (array_slice($argv, 1) as $p) if ((fileperms($p) & 07777) !== 01775) exit(1);' \
+  "$T/target/wp-content/plugins" "$T/target/wp-content/themes"
+# shellcheck disable=SC2016
+php -r 'if ((fileperms($argv[1]) & 0777) !== 0644) exit(1);' "$T/target/wp-content/plugins/new/plugin.php"
 test ! -e "$T/target/wp-content/plugins/old/plugin.php"
 test -L "$T/target/wp-content/plugins/managed"
 test "$(cat "$T/managed/plugin.php")" = provider

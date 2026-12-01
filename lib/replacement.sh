@@ -62,7 +62,10 @@ replacement_copy_content() {
         if is_platform_plugin_excluded "$name"; then excludes+=("--exclude=/$name"); fi
       done < "$ROLLBACK_DIR/replacement-plugins"
     fi
-    rsync -rlt --checksum --delete --perms --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+    # Category roots can be platform-owned sticky directories that the site
+    # user may write into but cannot chmod. Preserve existing permissions;
+    # --chmod still supplies safe permissions for newly created entries.
+    rsync -rlt --checksum --delete --no-perms --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
       --no-owner --no-group --omit-dir-times "${excludes[@]}" "$source/$category/" "$target/$category/" || die "Replacement file copy failed"
   done
   rm -f "$ROLLBACK_DIR/replacement-links" "$ROLLBACK_DIR/replacement-plugins"

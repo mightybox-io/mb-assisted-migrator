@@ -1179,6 +1179,10 @@ Replacement first installs an HTTP hold and captures a bounded private database
 and complete wp-content snapshot. The snapshot marker is written only after
 verification. File replacement prunes obsolete content while preserving managed
 symlinks and recognized platform plugins; the database is reset before import.
+Existing file and directory permissions are preserved during replacement,
+including platform-owned writable plugin/theme roots; new entries receive the
+normal migration permissions. Replacement does not require owning those roots
+or remove their sticky/group permission bits.
 The existing snapshot budget is 1 GiB with additional free-space headroom.
 External writers and direct database access must be stopped during replacement;
 an HTTP hold does not stop already-running requests or external jobs.
