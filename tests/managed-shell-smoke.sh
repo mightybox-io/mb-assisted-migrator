@@ -42,6 +42,17 @@ bash "$T/scan.sh" scan "$T/source" auto wp-engine-v1 \
   'wpengine.mu.wpengine-common-v1|mu-plugins/wpengine-common' > "$T/normalization"
 grep -qx 'normalization_rule_ids=wpengine.mu.wpengine-common-v1' "$T/normalization"
 grep -qx 'normalization_unknown_count=1' "$T/normalization"
+# The reviewed Kinsta loader and directory are distinct exclusions. A similarly
+# named customer component must remain unclassified, never silently excluded.
+mkdir -p "$T/kinsta/wp-content/mu-plugins/kinsta-mu-plugins"
+printf '<?php\n' > "$T/kinsta/wp-config.php"
+printf loader > "$T/kinsta/wp-content/mu-plugins/kinsta-mu-plugins.php"
+printf custom > "$T/kinsta/wp-content/mu-plugins/kinsta-mu-plugins-custom.php"
+bash "$T/scan.sh" scan "$T/kinsta" auto kinsta-v1 \
+  'kinsta.mu.loader-v1|mu-plugins/kinsta-mu-plugins.php' \
+  'kinsta.mu.platform-v1|mu-plugins/kinsta-mu-plugins' > "$T/kinsta-normalization"
+grep -qx 'normalization_rule_ids=kinsta.mu.loader-v1,kinsta.mu.platform-v1' "$T/kinsta-normalization"
+grep -qx 'normalization_unknown_count=1' "$T/kinsta-normalization"
 # An enumeration error must fail closed rather than emit a partial archive.
 mkdir "$T/bin"
 printf '#!/usr/bin/env bash\nexit 23\n' > "$T/bin/find"

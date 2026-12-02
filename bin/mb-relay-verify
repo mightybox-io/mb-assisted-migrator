@@ -18,7 +18,7 @@ Independent relay verification:
   --source-port=22 --destination-port=22
   --source-identity=PATH --destination-identity=PATH
   --source-known-hosts=PATH --destination-known-hosts=PATH
-  --normalization-profile=none|wp-engine-v1
+  --normalization-profile=none|wp-engine-v1|kinsta-v1
   --json                      Emit one privacy-safe structured receipt
 
 The receipt contains booleans, counts and SHA-256 digests only. It never emits
@@ -117,6 +117,14 @@ if [[ -n "$normalization_report" ]]; then
   done <<< "$normalization_report"
 elif [[ "$normalization_profile" != none ]]; then
   die "Normalization report is unavailable"
+fi
+if [[ "$normalization_profile" == kinsta-v1 ]]; then
+  [[ "$normalization_unknown_count" == 0 ]] || die "Kinsta normalization contains unreviewed components"
+  while IFS='|' read -r rule_id relative_path; do
+    [[ -n "$rule_id" ]] || continue
+    ssh "${dest_ssh[@]}" "$destination" "test ! -e '$target_root/wp-content/$relative_path' && test ! -L '$target_root/wp-content/$relative_path'" \
+      || die "Kinsta platform component remains on the destination"
+  done < <(normalization_profile_rules "$normalization_profile")
 fi
 rollback_dir="$(ssh "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
 case "$rollback_dir" in "$remote"/rollback-[A-Za-z0-9._-]*) ;; *) rollback_dir="" ;; esac

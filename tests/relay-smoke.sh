@@ -5,7 +5,16 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/mb-relay-test.XXXXXX")"
 # shellcheck disable=SC2154 # status is assigned inside this EXIT trap.
 trap 'status=$?; if [[ "$status" -ne 0 ]]; then cat "$T/"*.log >&2; fi; rm -rf "$T"' EXIT
 export RELAY_TEST_ROOT="$T"
-mkdir -p "$T/source/wp-content/uploads" "$T/source/wp-content/mu-plugins/wpengine-common" "$T/target/wp-content" "$T/bin" "$T/home"
+profile="${RELAY_TEST_PROFILE:-wp-engine-v1}"
+known_dir=wpengine-common
+known_rule=wpengine.mu.wpengine-common-v1
+unknown_count=1
+if [[ "$profile" == kinsta-v1 ]]; then
+  known_dir=kinsta-mu-plugins
+  known_rule=kinsta.mu.platform-v1
+  unknown_count=0
+fi
+mkdir -p "$T/source/wp-content/uploads" "$T/source/wp-content/mu-plugins/$known_dir" "$T/target/wp-content" "$T/bin" "$T/home"
 printf 'test-key\n' > "$T/source-key"
 printf 'test-key\n' > "$T/destination-key"
 printf 'source host key\n' > "$T/source-known-hosts"
@@ -13,7 +22,7 @@ printf 'destination host key\n' > "$T/destination-known-hosts"
 printf '<?php\n' > "$T/source/wp-config.php"
 printf '<?php\n' > "$T/target/wp-config.php"
 printf first > "$T/source/wp-content/uploads/test.txt"
-printf managed > "$T/source/wp-content/mu-plugins/wpengine-common/loader.php"
+printf managed > "$T/source/wp-content/mu-plugins/$known_dir/loader.php"
 printf custom > "$T/source/wp-content/mu-plugins/customer-mu.php"
 ln -s test.txt "$T/source/wp-content/uploads/alias.txt"
 cat > "$T/bin/wp" <<'WP'
@@ -117,19 +126,31 @@ if grep -Fq '< <(' "$ROOT_DIR/lib/remote-verification.sh"; then
 fi
 version_output="$("$ROOT_DIR/bin/mb-migrator" --version)"
 [[ "$version_output" == "mb-migrator $(<"$ROOT_DIR/VERSION")" ]]
+if [[ "$profile" == kinsta-v1 ]]; then
+  if "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
+    --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
+    --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
+    --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
+    --normalization-profile="$profile" --json > "$T/unknown.json"; then
+    echo 'Unreviewed Kinsta MU plugin unexpectedly passed' >&2; exit 1
+  fi
+  grep -q 'migration.source_normalization_review_required' "$T/unknown.json"
+  test -f "$T/source/wp-content/mu-plugins/customer-mu.php"
+  rm "$T/source/wp-content/mu-plugins/customer-mu.php"
+fi
 doctor_output="$("$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
   --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
   --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
   --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
-  --normalization-profile=wp-engine-v1 \
+  --normalization-profile="$profile" \
   --json)"
 grep -q '"status":"ready"' <<< "$doctor_output"
 grep -q '"schema_version":1' <<< "$doctor_output"
 grep -q '"permalink_mode":"plain"' <<< "$doctor_output"
 grep -q '"content_state":"clean"' <<< "$doctor_output"
-grep -q '"profile_id":"wp-engine-v1"' <<< "$doctor_output"
-grep -q '"rule_ids":\["wpengine.mu.wpengine-common-v1"\]' <<< "$doctor_output"
-grep -q '"unknown_components_count":1' <<< "$doctor_output"
+grep -q "\"profile_id\":\"$profile\"" <<< "$doctor_output"
+grep -Fq "\"rule_ids\":[\"$known_rule\"]" <<< "$doctor_output"
+grep -q "\"unknown_components_count\":$unknown_count" <<< "$doctor_output"
 test ! -e "$T/state"
 assert_source_failure() {
   local failure="$1" expected_code="$2" output
@@ -137,7 +158,7 @@ assert_source_failure() {
     --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
     --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
     --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
-    --normalization-profile=wp-engine-v1 --json)"; then
+    --normalization-profile="$profile" --json)"; then
     echo "Source failure $failure unexpectedly passed preflight" >&2; exit 1
   fi
   grep -q "\"reason_code\":\"$expected_code\"" <<< "$output"
@@ -157,7 +178,7 @@ if RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test 
   --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
   --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
   --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
-  --normalization-profile=wp-engine-v1 \
+  --normalization-profile="$profile" \
   --json > "$T/modified-doctor.log"; then
   echo 'Modified destination unexpectedly passed preflight' >&2; exit 1
 fi
@@ -167,22 +188,31 @@ run_relay() {
     --target-root="$T/target" --state-dir="$T/state" \
     --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
     --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
-    --normalization-profile=wp-engine-v1 \
+    --normalization-profile="$profile" \
     --db-import=no --mu-plugins=skip --root-extras=skip --yes "$@"
 }
+if [[ "$profile" == kinsta-v1 ]]; then
+  printf custom > "$T/source/wp-content/mu-plugins/new-custom.php"
+  if run_relay > "$T/changed-mu.log" 2>&1; then
+    echo 'New unreviewed Kinsta MU plugin unexpectedly copied' >&2; exit 1
+  fi
+  test ! -e "$T/target/wp-content/uploads/test.txt"
+  test -f "$T/source/wp-content/mu-plugins/new-custom.php"
+  rm "$T/source/wp-content/mu-plugins/new-custom.php"
+fi
 run_relay > "$T/first.log"
 [[ "$(cat "$T/target/wp-content/uploads/test.txt")" == first ]]
-test ! -e "$T/state"/*/package/htdocs/wp-content/mu-plugins/wpengine-common
-grep -q '^profile_id=wp-engine-v1$' "$T/state"/*/package/mb-migrator-normalization-v1
-grep -q '^rule=wpengine.mu.wpengine-common-v1|excluded$' "$T/state"/*/package/mb-migrator-normalization-v1
-grep -q '^unknown_components_count=1$' "$T/state"/*/package/mb-migrator-normalization-v1
+test ! -e "$T/state"/*/package/htdocs/wp-content/mu-plugins/$known_dir
+grep -q "^profile_id=$profile$" "$T/state"/*/package/mb-migrator-normalization-v1
+grep -q "^rule=$known_rule|excluded$" "$T/state"/*/package/mb-migrator-normalization-v1
+grep -q "^unknown_components_count=$unknown_count$" "$T/state"/*/package/mb-migrator-normalization-v1
 verify_relay() {
   "$ROOT_DIR/bin/mb-migrator" relay-verify source@test --destination=dest@test --source-root="$T/source" \
     --target-root="$T/target" --run-id=019a4dc8-d9ff-73f2-8e98-2e6905994c10 \
     --expected-url=https://source.example.test --expected-safety=disabled \
     --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
     --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
-    --normalization-profile=wp-engine-v1 \
+    --normalization-profile="$profile" \
     --json
 }
 verify_relay > "$T/verified.json"
@@ -192,11 +222,19 @@ grep -q '"run_id":"019a4dc8-d9ff-73f2-8e98-2e6905994c10"' "$T/verified.json"
 grep -q '"media":true' "$T/verified.json"
 grep -q '"rollback":true' "$T/verified.json"
 grep -q '"public_https":true' "$T/verified.json"
-grep -q '"profile_id":"wp-engine-v1"' "$T/verified.json"
-grep -q '"rule_id":"wpengine.mu.wpengine-common-v1","outcome":"excluded"' "$T/verified.json"
-grep -q '"unknown_components_count":1' "$T/verified.json"
+grep -q "\"profile_id\":\"$profile\"" "$T/verified.json"
+grep -Fq "\"rule_id\":\"$known_rule\",\"outcome\":\"excluded\"" "$T/verified.json"
+grep -q "\"unknown_components_count\":$unknown_count" "$T/verified.json"
 grep -q '"permalink_mode":"plain"' "$T/verified.json"
 grep -q '"page_link_state":"working"' "$T/verified.json"
+if [[ "$profile" == kinsta-v1 ]]; then
+  mkdir -p "$T/target/wp-content/mu-plugins"
+  printf leftover > "$T/target/wp-content/mu-plugins/kinsta-mu-plugins.php"
+  if verify_relay > "$T/leftover-platform.json" 2> "$T/leftover-platform.log"; then
+    echo 'Leftover Kinsta platform plugin unexpectedly verified' >&2; exit 1
+  fi
+  rm "$T/target/wp-content/mu-plugins/kinsta-mu-plugins.php"
+fi
 RELAY_NO_PAGE=1 verify_relay > "$T/no-page.json"
 grep -q '"page_links":null' "$T/no-page.json"
 if RELAY_PAGE_URL=https://other.example.test/page verify_relay > "$T/foreign-page.json"; then
