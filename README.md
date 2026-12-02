@@ -1232,3 +1232,19 @@ Relay stdin collectors quote each remote argument before invoking OpenSSH.
 Provider rule delimiters and empty verification arguments must remain literal:
 OpenSSH joins command arguments into a remote shell string. Relay smoke tests
 model that shell boundary for both WP Engine and Kinsta profiles.
+
+### Protected SSH replacement (0.1.8)
+
+`relay-doctor --replace-existing` permits a populated destination after the
+application has checked its migration history. `relay --replace-existing
+--run-id=UUID` snapshots its database and mutable files before replacement and
+binds recovery to that exact run. `relay-verify --replace-existing` additionally
+validates the full snapshot. A failed replacement can use `relay-recover` with
+the exact relay ID, run UUID, destination and expected URL. Recovery verifies
+the retained snapshot, restores the previous site, and checks WordPress and
+HTTPS. It retains evidence for caller-owned cleanup; retries after a verified
+restore do not import the database again. This is replacement, not merging.
+
+The current snapshot limit is 1 GiB combined database/content. Capacity checks
+reserve additional restore space and refuse an unverified or oversized snapshot
+before replacing content. Host-managed files remain protected.

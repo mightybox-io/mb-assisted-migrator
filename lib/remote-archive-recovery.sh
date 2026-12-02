@@ -2,11 +2,16 @@
 set -euo pipefail
 umask 077
 remote="$1"; target="$2"; archive_sha="$3"; saved="$4"; expected_url="$5"; expected_helpers="$6"
+transport="${7:-archive}"
 ROOT_DIR="$remote/runner"
 [[ ! -L "$remote" && ! -L "$saved" && -d "$saved" ]] || exit 1
 [[ "$(cat "$saved/target-root")" == "$target" ]] || exit 1
 [[ "$(cat "$saved/replacement-mode")" == replacement-v1 ]] || exit 1
-[[ "$(sha256sum "$remote/archive/backup.zip" | awk '{print $1}')" == "$archive_sha" ]] || exit 1
+case "$transport" in
+  archive) [[ "$(sha256sum "$remote/archive/backup.zip" | awk '{print $1}')" == "$archive_sha" ]] || exit 1 ;;
+  relay) [[ ! -L "$remote/current-run-id" && "$(cat "$remote/current-run-id")" == "$archive_sha" ]] || exit 1 ;;
+  *) exit 1 ;;
+esac
 [[ "$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | sha256sum | awk '{print $1}')" == "$expected_helpers" ]] || exit 1
 mkdir "$remote/recovery-lock" || exit 1
 trap 'rmdir "$remote/recovery-lock"' EXIT
