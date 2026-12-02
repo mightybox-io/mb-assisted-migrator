@@ -131,7 +131,7 @@ source_errors="$(mktemp "${TMPDIR:-/tmp}/mb-relay-source-errors.XXXXXX")" || {
 }
 chmod 600 "$source_errors"
 trap 'rm -f "$source_errors"' EXIT
-if ! source_output="$(ssh "${source_ssh[@]}" "$source_host" bash -s -- preflight "$source_root" "$method" "${normalization_args[@]}" < "$ROOT_DIR/lib/remote-source.sh" 2>"$source_errors")"; then
+if ! source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh" 2>"$source_errors")"; then
   source_error="$(<"$source_errors")"
   rm -f "$source_errors"
   trap - EXIT
@@ -163,7 +163,7 @@ fi
 rm -f "$source_errors"
 trap - EXIT
 target_output=""
-if ! target_output="$(ssh "${dest_ssh[@]}" "$destination" bash -s -- "$target_root" < "$ROOT_DIR/lib/remote-target.sh" 2>/dev/null)"; then
+if ! target_output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$target_root")" < "$ROOT_DIR/lib/remote-target.sh" 2>/dev/null)"; then
   emit_result blocked migration.destination_preflight_failed "Destination preflight failed. Check MightyBox SSH access, target root, tools, permissions, and capacity."
   exit 1
 fi

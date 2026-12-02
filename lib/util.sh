@@ -245,3 +245,9 @@ preflight_environment() {
     report "WP-CLI site validation: skipped; database may not be imported yet"
   fi
 }
+
+# OpenSSH joins command arguments before invoking the remote shell. Preserve
+# literal delimiters and empty positional arguments in stdin-script commands.
+remote_bash_stdin_command() {
+  printf '%q ' bash -s -- "$@"
+}
