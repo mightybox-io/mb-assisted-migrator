@@ -1227,3 +1227,8 @@ Unknown MU plugins block this profile in preflight and again before transfer,
 so custom functionality cannot silently disappear after an earlier check.
 This profile does not enable Kinsta ZIP import or establish provider acceptance.
 The application must still verify the exact source, destination and migration.
+
+Relay stdin collectors quote each remote argument before invoking OpenSSH.
+Provider rule delimiters and empty verification arguments must remain literal:
+OpenSSH joins command arguments into a remote shell string. Relay smoke tests
+model that shell boundary for both WP Engine and Kinsta profiles.

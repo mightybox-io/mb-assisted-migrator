@@ -129,13 +129,11 @@ fi
 rollback_dir="$(ssh "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
 case "$rollback_dir" in "$remote"/rollback-[A-Za-z0-9._-]*) ;; *) rollback_dir="" ;; esac
 
-source_output="$(ssh "${source_ssh[@]}" "$source_host" bash -s -- \
-  source "$source_root" "" ignored "" "" "" < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Source verification failed"
+source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command source "$source_root" "" ignored "" "" "")" < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Source verification failed"
 source_url="$(value_for "$source_output" home)"
 [[ "$source_url" =~ ^https?://[^[:space:]]+$ ]] || die "Source verification returned an invalid URL"
 safety_sha256="$("${hash[@]}" "$ROOT_DIR/lib/migration-safety.php" | awk '{print $1}')"
-destination_output="$(ssh "${dest_ssh[@]}" "$destination" bash -s -- \
-  destination "$target_root" "$expected_url" "$expected_safety" "$rollback_dir" "$source_url" "$safety_sha256" \
+destination_output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command destination "$target_root" "$expected_url" "$expected_safety" "$rollback_dir" "$source_url" "$safety_sha256")" \
   < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Destination verification failed"
 
 source_permalink_mode="$(value_for "$source_output" permalink_mode)"

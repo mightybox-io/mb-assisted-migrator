@@ -138,7 +138,7 @@ relay_phase() {
 log "Private relay cache: $work"
 relay_phase preflight
 mapfile -t normalization_args < <(normalization_profile_remote_args "$normalization_profile")
-source_preflight_output="$(ssh "${source_ssh[@]}" "$source_host" bash -s -- preflight "$source_root" "$method" "${normalization_args[@]}" < "$ROOT_DIR/lib/remote-source.sh")"
+source_preflight_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh")"
 printf '%s\n' "$source_preflight_output"
 normalization_rule_ids="$(value_for "$source_preflight_output" normalization_rule_ids)"
 normalization_unknown_count="$(value_for "$source_preflight_output" normalization_unknown_count)"
@@ -178,13 +178,13 @@ rsync -az --checksum --safe-links --partial --no-perms --no-owner --no-group -e 
   "${profile_excludes[@]}" \
   --include='/plugins/***' --include='/themes/***' --include='/uploads/***' --include='/mu-plugins/***' --exclude='*' \
   "$source_host:$source_root/wp-content/" "$work/package/htdocs/wp-content/"
-ssh "${source_ssh[@]}" "$source_host" bash -s -- archive-root "$source_root" "$method" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz"
+ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command archive-root "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz"
 tar -xzf "$work/root.tar.gz" -C "$work/package/htdocs"
 relay_phase database
-ssh "${source_ssh[@]}" "$source_host" bash -s -- export-db "$source_root" "$method" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp"
+ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command export-db "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp"
 [[ -s "$work/package/database-package/site.sql.tmp" ]] || die "Empty database export"
 mv "$work/package/database-package/site.sql.tmp" "$work/package/database-package/site.sql"
-source_url="$(ssh "${source_ssh[@]}" "$source_host" bash -s -- get-url "$source_root" "$method" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"
+source_url="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command get-url "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"
 [[ "$source_url" =~ ^https?://[^[:space:]]+$ ]] || die "Source URL unavailable; export a portable package instead"
 printf 'format=mb-wordpress-package-v1\nsource_url=%s\ncreated_utc=%s\n' "$source_url" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/package/mb-wordpress-package-manifest"
 relay_phase transfer

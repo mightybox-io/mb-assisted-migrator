@@ -80,10 +80,7 @@ if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
   esac
   exit 94
 fi
-if [[ "${1:-}" == bash && "${2:-}" == -s ]]; then
-  # The source collector is real; use the fixture root supplied by the command.
-  exec "$@"
-fi
+# OpenSSH joins remote arguments into one shell command; never exec argv here.
 # Strip the login shell solely to keep the fixture PATH in this isolated test.
 if [[ "$*" == 'bash -lc '* ]]; then
   [[ "${RELAY_FAIL_RESTORE:-0}" != 1 ]] || exit 78
