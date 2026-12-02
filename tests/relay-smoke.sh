@@ -180,6 +180,11 @@ if RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test 
   echo 'Modified destination unexpectedly passed preflight' >&2; exit 1
 fi
 grep -q 'migration.destination_not_fresh' "$T/modified-doctor.log"
+RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
+  --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
+  --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
+  --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
+  --normalization-profile="$profile" --replace-existing --json > "$T/replacement-doctor.log"
 run_relay() {
   "$ROOT_DIR/bin/mb-migrator" relay source@test --destination=dest@test --source-root="$T/source" \
     --target-root="$T/target" --state-dir="$T/state" \

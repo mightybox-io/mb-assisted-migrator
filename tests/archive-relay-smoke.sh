@@ -219,8 +219,9 @@ fi
 grep -q '"status":"failed"' "$T/corrupt.json"
 grep -q '"files":false' "$T/corrupt.json"
 # Exercise replacement through the real restore entry point, including a failed import.
+for transport in archive relay; do
 for outcome in success failure; do
-  fixture="$T/replacement-$outcome"
+  fixture="$T/replacement-$transport-$outcome"
   mkdir -p "$fixture/target/wp-content/plugins/previous" "$fixture/target/wp-content/uploads"
   printf '<?php\n' > "$fixture/target/wp-config.php"
   printf previous-plugin > "$fixture/target/wp-content/plugins/previous/plugin.php"
@@ -249,18 +250,29 @@ for outcome in success failure; do
   fi
   test ! -e "$fixture/rollback/restored"
   recovery_id="$(printf '%s' "$sha|dest@test|22|$fixture/target" | sha256sum | cut -c1-20)"
-  recovery_remote="$T/home/.local/state/mb-migrator/archive-relay/$recovery_id"
+  cache_namespace=archive-relay
+  [[ "$transport" != relay ]] || cache_namespace=relay
+  recovery_remote="$T/home/.local/state/mb-migrator/$cache_namespace/$recovery_id"
   mkdir -p "$recovery_remote/runner" "$recovery_remote/archive"
   cp -R "$ROOT_DIR/bin" "$ROOT_DIR/lib" "$ROOT_DIR/providers" "$ROOT_DIR/VERSION" "$recovery_remote/runner/"
   cp "$T/backup.zip" "$recovery_remote/archive/backup.zip"
   mv "$fixture/rollback" "$recovery_remote/rollback-test"
   printf '%s\n' "$recovery_remote/rollback-test" > "$recovery_remote/current-rollback"
+  printf "%s\n" 019a4dc8-d9ff-73f2-8e98-2e6905994c10 > "$recovery_remote/current-run-id"
+  recovery_command=(archive-recover --archive-sha256="$sha")
+  if [[ "$transport" == relay ]]; then
+    recovery_command=(relay-recover --relay-id="$recovery_id")
+    if "$ROOT_DIR/bin/mb-migrator" "${recovery_command[@]}" --destination=dest@test --target-root="$fixture/target" --run-id=019a4dc8-d9ff-73f2-8e98-2e6905994c11 --expected-url=https://destination.example.test > "$T/wrong-run.log" 2>&1; then
+      echo "Wrong recovery run was accepted" >&2; exit 1
+    fi
+    test ! -e "$recovery_remote/rollback-test/restored"
+  fi
   for attempt in first retry; do
     if [[ "$attempt" == retry ]]; then
       cp "$ROOT_DIR/lib/replacement-hold.php" "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
     fi
-    "$ROOT_DIR/bin/mb-migrator" archive-recover --destination=dest@test \
-      --target-root="$fixture/target" --archive-sha256="$sha" \
+    "$ROOT_DIR/bin/mb-migrator" "${recovery_command[@]}" --destination=dest@test \
+      --target-root="$fixture/target" \
       --run-id=019a4dc8-d9ff-73f2-8e98-2e6905994c10 --expected-url=https://destination.example.test \
       --destination-identity="$T/destination-key" --destination-known-hosts="$T/destination-known-hosts" \
       --json > "$T/recovery-$outcome-$attempt.json"
@@ -273,4 +285,5 @@ for outcome in success failure; do
   test ! -e "$fixture/target/wp-content/plugins/sample"
   test ! -e "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
 done
-printf 'archive relay smoke test passed\n'
+done
+printf 'archive and SSH relay recovery smoke test passed\n'

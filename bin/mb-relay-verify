@@ -49,6 +49,7 @@ destination=""; source_root=""; target_root=""; run_id=""; expected_url=""; expe
 source_port=22; destination_port=22; source_identity=""; destination_identity=""
 source_known_hosts=""; destination_known_hosts=""; json=no
 normalization_profile=none
+replace_existing=no
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --destination=*) destination="${1#*=}" ;;
@@ -63,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --destination-identity=*) destination_identity="${1#*=}" ;;
     --source-known-hosts=*) source_known_hosts="${1#*=}" ;;
     --destination-known-hosts=*) destination_known_hosts="${1#*=}" ;;
+    --replace-existing) replace_existing=yes ;;
     --normalization-profile=*) normalization_profile="${1#*=}" ;;
     --json) json=yes ;;
     *) die "Unknown relay verification option" ;;
@@ -128,6 +130,11 @@ if [[ "$normalization_profile" == kinsta-v1 ]]; then
 fi
 rollback_dir="$(ssh "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
 case "$rollback_dir" in "$remote"/rollback-[A-Za-z0-9._-]*) ;; *) rollback_dir="" ;; esac
+
+if [[ "$replace_existing" == yes ]]; then
+  helper_sha="$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | "${hash[@]}" | awk '{print $1}')"
+  ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$remote" "$target_root" "$rollback_dir" "$run_id" "$helper_sha")" < "$ROOT_DIR/lib/remote-relay-snapshot.sh" || die "Complete replacement snapshot could not be verified"
+fi
 
 source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command source "$source_root" "" ignored "" "" "")" < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Source verification failed"
 source_url="$(value_for "$source_output" home)"

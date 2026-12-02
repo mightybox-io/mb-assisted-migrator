@@ -30,6 +30,8 @@ source_identity=""; destination_identity=""; source_known_hosts=""; destination_
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/mb-migrator/relay"
 recover_stale_lock=no
 normalization_profile=none
+replace_existing=no
+run_id=""
 restore_args=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,6 +45,8 @@ while [[ $# -gt 0 ]]; do
     --source-known-hosts=*) source_known_hosts="${1#*=}" ;;
     --destination-known-hosts=*) destination_known_hosts="${1#*=}" ;;
     --source-db-method=*) method="${1#*=}" ;;
+    --replace-existing) replace_existing=yes; restore_args+=(--replace-existing) ;;
+    --run-id=*) run_id="${1#*=}" ;;
     --normalization-profile=*) normalization_profile="${1#*=}" ;;
     --state-dir=*) state_dir="${1#*=}" ;;
     --recover-stale-lock) recover_stale_lock=yes ;;
@@ -160,6 +164,9 @@ chmod 600 "$normalization_report"
 if [[ "$normalization_unknown_count" -gt 0 ]]; then
   warn "$normalization_unknown_count unclassified source MU-plugin component(s) will remain excluded by the migration policy"
 fi
+if [[ "$replace_existing" == yes ]]; then
+  [[ "$run_id" =~ ^[a-f0-9-]{36}$ ]] || die "Replacement requires a migration run UUID"
+fi
 remote="$(ssh "${dest_ssh[@]}" "$destination" "umask 077; mkdir -p \"\$HOME/.local/state/mb-migrator/relay/$id\" && cd \"\$HOME/.local/state/mb-migrator/relay/$id\" && pwd -P")"
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Destination returned an unsupported staging path"
 ssh "${dest_ssh[@]}" "$destination" "command -v rsync >/dev/null && test -d '$target_root/wp-content' && mkdir -p '$remote/package' '$remote/runner'"
@@ -199,6 +206,11 @@ printf -v import_command 'bash %q import-staged %q --target-root=%q --cleanup=no
   "$remote/runner/bin/mb-migrator" "$remote/package" "$target_root" "$rollback_dir"
 if [[ "${#restore_args[@]}" -gt 0 ]]; then
   for arg in "${restore_args[@]}"; do printf -v import_command '%s %q' "$import_command" "$arg"; done
+fi
+# Bind recovery before the importer can install a hold or change the destination.
+if [[ "$replace_existing" == yes ]]; then
+  printf -v binding_command 'umask 077; printf "%%s\\n" %q > %q; printf "%%s\\n" %q > %q' "$run_id" "$remote/current-run-id" "$rollback_dir" "$remote/current-rollback"
+  ssh "${dest_ssh[@]}" "$destination" "$binding_command" || die "Could not persist replacement recovery binding"
 fi
 lock_retain=yes
 relay_phase restore
