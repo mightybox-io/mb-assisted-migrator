@@ -1216,3 +1216,14 @@ re-importing the database. An interrupted hold release can finish only when the
 hold still matches the retained helper. Missing, altered or incomplete evidence
 fails closed and remains available for support review. The application must save
 this proof before cleanup; cleanup failure must not cause another restore.
+
+### Kinsta source normalization
+
+`--normalization-profile=kinsta-v1` excludes the reviewed Kinsta MU plugin
+loader (`mu-plugins/kinsta-mu-plugins.php`) and its implementation directory
+(`mu-plugins/kinsta-mu-plugins`) from the transfer. Kinsta MU Plugins 3.8.0 uses
+Kinsta-only cache endpoints and hosting controls; leave it installed on Kinsta.
+Unknown MU plugins block this profile in preflight and again before transfer,
+so custom functionality cannot silently disappear after an earlier check.
+This profile does not enable Kinsta ZIP import or establish provider acceptance.
+The application must still verify the exact source, destination and migration.

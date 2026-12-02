@@ -2,7 +2,7 @@
 
 normalization_profile_validate() {
   case "$1" in
-    none|wp-engine-v1) return 0 ;;
+    none|wp-engine-v1|kinsta-v1) return 0 ;;
   esac
   return 1
 }
@@ -17,6 +17,12 @@ wpengine.mu.force-strong-passwords-v1|mu-plugins/force-strong-passwords
 wpengine.mu.loader-v1|mu-plugins/mu-plugin.php
 wpengine.mu.slt-force-strong-passwords-v1|mu-plugins/slt-force-strong-passwords.php
 wpengine.mu.stop-long-comments-v1|mu-plugins/stop-long-comments.php
+EOF
+      ;;
+    kinsta-v1)
+      cat <<'EOF'
+kinsta.mu.loader-v1|mu-plugins/kinsta-mu-plugins.php
+kinsta.mu.platform-v1|mu-plugins/kinsta-mu-plugins
 EOF
       ;;
     *) return 1 ;;
