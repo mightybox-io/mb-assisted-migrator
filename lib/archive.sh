@@ -83,7 +83,7 @@ archive_index() {
 
   log "Indexing archive contents"
   case "$archive" in
-    *.zip|*.ZIP) php "$ROOT_DIR/lib/wpengine-zip.php" index "$archive" > "$ARCHIVE_INDEX" ;;
+    *.zip|*.ZIP) MB_ARCHIVE_PROVIDER="${PROVIDER/auto/wpengine}" php "$ROOT_DIR/lib/wpengine-zip.php" index "$archive" > "$ARCHIVE_INDEX" ;;
     *)
       tar --quoting-style=escape -tzf "$archive" > "$ARCHIVE_INDEX"
       archive_metadata="$stage_dir/.archive-metadata.txt"
@@ -121,7 +121,7 @@ archive_extract_existing_paths() {
 
   log "Extracting selected archive paths"
   case "$archive" in
-    *.zip|*.ZIP) php "$ROOT_DIR/lib/wpengine-zip.php" extract "$archive" "$stage_dir" "${paths[@]}" ;;
+    *.zip|*.ZIP) MB_ARCHIVE_PROVIDER="${PROVIDER/auto/wpengine}" php "$ROOT_DIR/lib/wpengine-zip.php" extract "$archive" "$stage_dir" "${paths[@]}" ;;
     *) tar -xzf "$archive" -C "$stage_dir" "${paths[@]}" ;;
   esac
 }

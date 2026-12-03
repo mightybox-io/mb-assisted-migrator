@@ -1,6 +1,8 @@
 <?php
 // Map a WP Engine backup into the existing provider layout without extracting core or config.
+require_once __DIR__.'/provider-zip-layout.php';
 try {
+    $provider = getenv('MB_ARCHIVE_PROVIDER') ?: 'wpengine';
     if (!class_exists('ZipArchive')) {
         throw new RuntimeException('WP Engine ZIP support requires PHP with the zip extension');
     }
@@ -33,12 +35,11 @@ try {
             $roots[] = $m[1];
         }
     }
-    if (count($roots) !== 1) {
-        throw new RuntimeException('Expected exactly one WP Engine wp-content/mysql.sql backup');
-    }
-    $root = $roots[0];
+    $layout = providerZipLayout($zip, $provider);
+    $root = $layout['root'];
     $mapped = [];
     foreach ($entries as $name => $i) {
+        if ($name === $layout['sql']) { $mapped['database-'.$provider.'/site.sql'] = $i; continue; }
         if (!str_starts_with($name, $root)) continue;
         $relative = substr($name, strlen($root));
         if ($relative === 'wp-content/mysql.sql') {

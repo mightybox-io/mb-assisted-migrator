@@ -1248,3 +1248,14 @@ restore do not import the database again. This is replacement, not merging.
 The current snapshot limit is 1 GiB combined database/content. Capacity checks
 reserve additional restore space and refuse an unverified or oversized snapshot
 before replacing content. Host-managed files remain protected.
+
+### Kinsta downloadable ZIP
+
+`archive-relay BACKUP.zip --provider=kinsta` accepts the native MyKinsta layout:
+`public/` with WordPress files and exactly one root-level SQL export. It shares
+private custody, destination hold, full replacement recovery, content/file
+verification, release and cleanup with the WP Engine archive path. Only reviewed
+Kinsta MU components are excluded. Unknown MU/drop-ins block before destination
+commands. Source configuration and WordPress core are not imported. Keep the
+original ZIP unchanged and pass its inspected SHA-256. App admission is gated
+separately; local fixtures do not establish live provider acceptance.

@@ -5,6 +5,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/mb-archive-relay-test.XXXXXX")"
 # shellcheck disable=SC2154 # status is assigned inside this EXIT trap.
 trap 'status=$?; if [[ "$status" -ne 0 ]]; then find "$T" -maxdepth 1 -name "*.log" -type f -exec sh -c '\''cat "$1" >&2'\'' sh {} \;; fi; rm -rf "$T"' EXIT
 export ARCHIVE_RELAY_TEST_ROOT="$T"
+provider="${ARCHIVE_TEST_PROVIDER:-wpengine}"
 mkdir -p "$T/target/wp-content" "$T/bin" "$T/home" "$T/state"
 printf '<?php\n' > "$T/target/wp-config.php"
 printf 'destination-key\n' > "$T/destination-key"
@@ -24,6 +25,20 @@ php -r '
   ] as $path => $body) $zip->addFromString($path, $body);
   $zip->close();
 ' "$T/backup.zip"
+
+if [[ "$provider" == kinsta ]]; then
+  php -r '
+    $z=new ZipArchive();$z->open($argv[1]);$out=new ZipArchive();$out->open($argv[1].".new",ZipArchive::CREATE);
+    for($i=0;$i<$z->numFiles;$i++){ $n=$z->getNameIndex($i);$v=$z->getFromIndex($i);
+      if(str_starts_with($n,"wp-content/mu-plugins/") || $n==="wp-content/object-cache.php")continue;
+      $out->addFromString($n==="wp-content/mysql.sql" ? "demo.sql" : "public/".$n,$v);
+    }
+    $out->addFromString("public/wp-config.php","<?php");$out->addFromString("public/wp-includes/version.php","<?php");
+    $out->addFromString("public/wp-content/mu-plugins/kinsta-mu-plugins.php","excluded");
+    $out->addFromString("public/wp-content/mu-plugins/kinsta-mu-plugins/cache.php","excluded");
+    $out->close();$z->close();rename($argv[1].".new",$argv[1]);
+  ' "$T/backup.zip"
+fi
 
 cat > "$T/bin/wp" <<'WP'
 #!/usr/bin/env bash
@@ -89,9 +104,9 @@ export ARCHIVE_RELAY_REAL_RSYNC="$REAL_RSYNC"
 export PATH="$T/bin:$PATH"
 sha="$(sha256sum "$T/backup.zip" | awk '{print $1}')"
 cp "$T/backup.zip" "$T/unknown.zip"
-php -r '$z=new ZipArchive();$z->open($argv[1]);$z->addFromString("wp-content/mu-plugins/customer.php","custom");$z->close();' "$T/unknown.zip"
+php -r '$z=new ZipArchive();$z->open($argv[1]);$z->addFromString(($argv[2]==="kinsta" ? "public/" : "")."wp-content/mu-plugins/customer.php","custom");$z->close();' "$T/unknown.zip" "$provider"
 unknown_sha="$(sha256sum "$T/unknown.zip" | cut -d' ' -f1)"
-if "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/unknown.zip" --provider=wpengine \
+if "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/unknown.zip" --provider="$provider" \
   --destination=dest@test --target-root="$T/target" --archive-sha256="$unknown_sha" \
   --old-url=https://source.example.test --new-url=https://destination.example.test \
   --destination-identity="$T/destination-key" --destination-known-hosts="$T/destination-known-hosts" \
@@ -109,7 +124,7 @@ for category in plugins themes uploads; do
   ln -s "$fixture/managed" "$fixture/target/wp-content/$category"
   : > "$T/wp-calls"
   if MB_MIGRATOR_ARCHIVE_POLICY="$fixture/policy.json" MB_MIGRATOR_ARCHIVE_SHA256="$sha" \
-    "$ROOT_DIR/bin/mb-migrator" restore "$T/backup.zip" --provider=wpengine \
+    "$ROOT_DIR/bin/mb-migrator" restore "$T/backup.zip" --provider="$provider" \
       --target-root="$fixture/target" --rollback-dir="$fixture/rollback" \
       --old-url=https://source.example.test --new-url=https://destination.example.test \
       --search-replace --db-import=yes --mu-plugins=skip --root-extras=skip \
@@ -128,7 +143,7 @@ for category in plugins themes uploads; do
   fi
 done
 run_archive_relay() {
-  "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/backup.zip" --provider=wpengine \
+  "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/backup.zip" --provider="$provider" \
     --destination=dest@test --target-root="$T/target" --archive-sha256="$sha" \
     --old-url=https://source.example.test --new-url=https://destination.example.test \
     --destination-identity="$T/destination-key" --destination-known-hosts="$T/destination-known-hosts" \
@@ -154,6 +169,8 @@ test ! -e "$T/target/wp-content/mu-plugins/wpengine-common/loader.php"
 test ! -e "$T/target/wp-content/object-cache.php"
 test ! -e "$T/target/wp-content/mu-plugins/wpe-update-source-selector.php"
 test ! -e "$T/target/wp-content/mu-plugins/wpe-update-source-selector/classes/selector.php"
+test ! -e "$T/target/wp-content/mu-plugins/kinsta-mu-plugins.php"
+test ! -e "$T/target/wp-content/mu-plugins/kinsta-mu-plugins"
 test -f "$T/target/wp-content/mu-plugins/mb-migrator-safety.php"
 verify_output="$("$ROOT_DIR/bin/mb-migrator" archive-verify --destination=dest@test \
   --target-root="$T/target" --archive-sha256="$sha" \
@@ -229,11 +246,16 @@ for outcome in success failure; do
   if [[ "$outcome" == failure ]]; then touch "$T/fail-import"; fi
   result=0
   import_environment=(env MB_MIGRATOR_ARCHIVE_POLICY="$fixture/policy.json" MB_MIGRATOR_ARCHIVE_SHA256="$sha")
-  import_arguments=(restore "$T/backup.zip" --provider=wpengine --stage-dir="$fixture/stage")
+  import_arguments=(restore "$T/backup.zip" --provider="$provider" --stage-dir="$fixture/stage")
   if [[ "$transport" == relay ]]; then
     mkdir -p "$fixture/package/htdocs" "$fixture/package/database-package"
     php -r '$z=new ZipArchive();$z->open($argv[1]);$z->extractTo($argv[2]);' "$T/backup.zip" "$fixture/package/htdocs"
-    mv "$fixture/package/htdocs/wp-content/mysql.sql" "$fixture/package/database-package/database.sql"
+    if [[ "$provider" == kinsta ]]; then
+      mv "$fixture/package/htdocs/demo.sql" "$fixture/package/database-package/database.sql"
+      mv "$fixture/package/htdocs/public/wp-content" "$fixture/package/htdocs/wp-content"
+    else
+      mv "$fixture/package/htdocs/wp-content/mysql.sql" "$fixture/package/database-package/database.sql"
+    fi
     printf 'format=mb-wordpress-package-v1\nsource_url=https://source.example.test\n' > "$fixture/package/mb-wordpress-package-manifest"
     import_environment=(env -u MB_MIGRATOR_ARCHIVE_POLICY -u MB_MIGRATOR_ARCHIVE_SHA256 MB_MIGRATOR_RELAY_REPLACEMENT=protected-v1)
     import_arguments=(import-staged "$fixture/package")
