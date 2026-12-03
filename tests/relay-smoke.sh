@@ -41,7 +41,9 @@ case "$*" in
     echo sample-plugin
     [[ "${RELAY_TEST_HOST:-}" != source@test ]] || echo object-cache-pro ;;
   *'theme list --status=active --field=name'*) echo sample-theme ;;
-  *'search-replace '*--format=count*) echo 0 ;;
+  *'db prefix'*) echo wp_ ;;
+  *'search-replace '*--format=count*)
+    if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
   *'db query SELECT 1'*) echo 1 ;;
   *'db export '*)
     [[ "${RELAY_FAIL_DATABASE:-0}" != 1 ]] || exit 77
@@ -217,6 +219,12 @@ verify_relay() {
     --normalization-profile="$profile" \
     --json
 }
+RELAY_IDENTITY_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" yes > "$T/scoped-urls.log"
+grep -q '^old_url_matches=0$' "$T/scoped-urls.log"
+RELAY_IDENTITY_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" no > "$T/legacy-urls.log"
+grep -q '^old_url_matches=2$' "$T/legacy-urls.log"
+RELAY_CONTENT_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" yes > "$T/content-urls.log"
+grep -q '^old_url_matches=1$' "$T/content-urls.log"
 verify_relay > "$T/verified.json"
 php -r 'json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);' "$T/verified.json"
 grep -q '"status":"verified"' "$T/verified.json"
