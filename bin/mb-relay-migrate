@@ -211,6 +211,7 @@ fi
 if [[ "$replace_existing" == yes ]]; then
   printf -v binding_command 'umask 077; printf "%%s\\n" %q > %q; printf "%%s\\n" %q > %q' "$run_id" "$remote/current-run-id" "$rollback_dir" "$remote/current-rollback"
   ssh "${dest_ssh[@]}" "$destination" "$binding_command" || die "Could not persist replacement recovery binding"
+  import_command="MB_MIGRATOR_RELAY_REPLACEMENT=protected-v1 $import_command"
 fi
 lock_retain=yes
 relay_phase restore

@@ -204,7 +204,7 @@ case "$TARGET_DB_METHOD" in auto|wp-cli|native) ;; *) die "--target-db-method mu
 case "$SAFETY_MODE" in preserve|enable) ;; *) die "--safety must be preserve or enable" ;; esac
 case "$CLEANUP_MODE" in ask|yes|no) ;; *) die "--cleanup must be ask, yes, or no" ;; esac
 if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
-  [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "Replacement requires the protected archive relay policy"
+  [[ ( -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" || ( "${MB_MIGRATOR_RELAY_REPLACEMENT:-}" == protected-v1 && "$SOURCE_IS_DIRECTORY" -eq 1 && "$PROVIDER" == wordpress-package ) ) && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "Replacement requires a protected archive or SSH relay policy"
 fi
 if [[ "$DB_IMPORT_MODE" != "no" && "$DRY_RUN" -ne 1 ]]; then
   IMPORT_DB=1

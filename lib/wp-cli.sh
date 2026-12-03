@@ -104,7 +104,7 @@ wpcli_search_replace() {
   # The archive path must never rewrite WordPress identities or profile data.
   # Source and destination must be full URLs, so email domains are not search
   # terms; skipping these tables is a second independent boundary.
-  if [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" ]]; then
+  if [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" || "${MB_MIGRATOR_RELAY_REPLACEMENT:-}" == protected-v1 ]]; then
     [[ "$old_url" =~ ^https?://[^[:space:]]+$ && "$new_url" =~ ^https?://[^[:space:]]+$ ]] || die "Archive URL replacement requires full HTTP(S) URLs"
     prefix="$(wp_in_root "$target_root" --skip-plugins --skip-themes db prefix)" || die "Archive database prefix is unavailable"
     [[ "$prefix" =~ ^[A-Za-z0-9_]+$ ]] || die "Archive database prefix is invalid"
