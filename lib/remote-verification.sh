@@ -8,6 +8,8 @@ expected_safety="${4:-ignored}"
 rollback_dir="${5:-}"
 source_url="${6:-}"
 safety_sha256="${7:-}"
+replacement_policy="${8:-no}"
+[[ "$replacement_policy" == yes || "$replacement_policy" == no ]] || exit 1
 
 fail() {
   printf '[verification:error] %s\n' "$*" >&2
@@ -137,8 +139,16 @@ if [[ "$role" == destination ]]; then
   fi
 
   if [[ "$source_url" != "$expected_url" ]]; then
+    exclusions=()
+    skip_columns=guid
+    if [[ "$replacement_policy" == yes ]]; then
+      prefix="$(wp_site db prefix)" || fail "database prefix is unavailable"
+      [[ "$prefix" =~ ^[A-Za-z0-9_]+$ ]] || fail "database prefix is invalid"
+      exclusions+=("--skip-tables=${prefix}users,${prefix}usermeta")
+      skip_columns=guid,user_email,user_login,user_nicename
+    fi
     old_url_matches="$(wp_site search-replace "$source_url" "$expected_url" \
-      --all-tables-with-prefix --skip-columns=guid --dry-run --precise --format=count 2>/dev/null)" || fail "serialized URL verification is unavailable"
+      --all-tables-with-prefix "${exclusions[@]}" --skip-columns="$skip_columns" --dry-run --precise --recurse-objects --format=count 2>/dev/null)" || fail "serialized URL verification is unavailable"
     [[ "$old_url_matches" =~ ^[0-9]+$ ]] || fail "serialized URL verification is invalid"
   fi
 fi

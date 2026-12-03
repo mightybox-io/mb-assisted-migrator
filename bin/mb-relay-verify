@@ -140,7 +140,7 @@ source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_comm
 source_url="$(value_for "$source_output" home)"
 [[ "$source_url" =~ ^https?://[^[:space:]]+$ ]] || die "Source verification returned an invalid URL"
 safety_sha256="$("${hash[@]}" "$ROOT_DIR/lib/migration-safety.php" | awk '{print $1}')"
-destination_output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command destination "$target_root" "$expected_url" "$expected_safety" "$rollback_dir" "$source_url" "$safety_sha256")" \
+destination_output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command destination "$target_root" "$expected_url" "$expected_safety" "$rollback_dir" "$source_url" "$safety_sha256" "$replace_existing")" \
   < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Destination verification failed"
 
 source_permalink_mode="$(value_for "$source_output" permalink_mode)"
