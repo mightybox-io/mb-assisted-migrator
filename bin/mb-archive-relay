@@ -61,7 +61,7 @@ done
 
 [[ -f "$archive" && ! -L "$archive" ]] || die "Backup archive is unavailable or unsafe"
 archive="$(cd "$(dirname "$archive")" && pwd -P)/$(basename "$archive")"
-[[ "$provider" == wpengine ]] || die "Archive relay currently supports provider wpengine"
+[[ "$provider" == wpengine || "$provider" == kinsta ]] || die "Unsupported archive provider"
 [[ "$destination" =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]] || die "Expected USER@HOST destination"
 [[ "$target_root" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Target root must be an absolute path without shell characters"
 [[ "$destination_port" =~ ^[0-9]+$ && "$destination_port" -gt 0 && "$destination_port" -le 65535 ]] || die "Invalid destination SSH port"
@@ -76,8 +76,8 @@ if command -v sha256sum >/dev/null 2>&1; then hash=(sha256sum); else hash=(shasu
 actual_sha="$("${hash[@]}" "$archive" | awk '{print $1}')"
 [[ "$actual_sha" == "$expected_sha" ]] || die "Backup archive digest changed after inspection"
 # Refuse unsupported content or normalization before any destination command.
-php "$ROOT_DIR/lib/archive-content.php" inspect "$archive" "$expected_sha" "$old_url" "$new_url" >/dev/null
-php "$ROOT_DIR/lib/archive-normalization.php" "$archive" "$expected_sha" >/dev/null
+php "$ROOT_DIR/lib/archive-content.php" inspect "$archive" "$expected_sha" "$old_url" "$new_url" "$provider" >/dev/null
+php "$ROOT_DIR/lib/archive-normalization.php" "$archive" "$expected_sha" "$provider" >/dev/null
 expanded_bytes="$(php -r '
   $zip = new ZipArchive();
   if ($zip->open($argv[1]) !== true) exit(2);

@@ -35,6 +35,7 @@ bash -n "${shell_files[@]}"
 printf 'Checking PHP helper syntax...\n'
 php -l lib/migration-safety.php
 php -l lib/wpengine-zip.php
+php -l lib/provider-zip-layout.php
 php -l lib/archive-file-policy.php
 php -l lib/archive-content.php
 php -l lib/archive-normalization.php
@@ -67,5 +68,6 @@ for suite in "${smoke_suites[@]}"; do
 done
 
 RELAY_TEST_PROFILE=kinsta-v1 bash tests/relay-smoke.sh
+ARCHIVE_TEST_PROVIDER=kinsta bash tests/archive-relay-smoke.sh
 
 printf 'All validation checks passed.\n'

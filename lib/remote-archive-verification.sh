@@ -18,6 +18,8 @@ archive=no; files=no; wordpress=no; urls=no; administrator=no; serialized_urls=n
 old_url="$(awk -F= '$1 == "old_url" {sub(/^[^=]*=/, ""); print; exit}' "$state_root/archive-manifest")"
 manifest_sha="$(awk -F= '$1 == "archive_sha256" {print $2; exit}' "$state_root/archive-manifest")"
 [[ "$manifest_sha" == "$expected_sha" && "$old_url" =~ ^https?://[^[:space:]]+$ ]] || fail "archive manifest invalid"
+provider="$(awk -F= '$1 == "provider" {print $2; exit}' "$state_root/archive-manifest")"
+[[ "$provider" == wpengine || "$provider" == kinsta ]] || fail "archive provider invalid"
 stage_content="$state_root/stage/htdocs/wp-content"
 [[ -d "$stage_content" && ! -L "$stage_content" ]] || fail "retained extracted content unavailable"
 migrated_files_count=0; media_count=0
@@ -46,13 +48,13 @@ trap 'rm -f "$content_file"' EXIT
 if (ulimit -f 65536; wp_site post list --post_type=post,page --post_status=publish,future,draft,pending,private,trash,auto-draft,inherit \
     --fields=ID,post_type,post_status,post_name,post_title,post_content,post_excerpt,post_parent,menu_order \
     --orderby=ID --order=ASC --posts_per_page=-1 --format=json) > "$content_file" 2>/dev/null \
-    && content_output="$(php "$state_root/runner/lib/archive-content.php" verify "$state_root/archive/backup.zip" "$expected_sha" "$old_url" "$expected_url" < "$content_file" 2>/dev/null)"; then
+    && content_output="$(php "$state_root/runner/lib/archive-content.php" verify "$state_root/archive/backup.zip" "$expected_sha" "$old_url" "$expected_url" "$provider" < "$content_file" 2>/dev/null)"; then
   content=yes
   content_count="$(printf '%s\n' "$content_output" | awk -F= '$1 == "content_count" {print $2}')"
   content_sha256="$(printf '%s\n' "$content_output" | awk -F= '$1 == "content_sha256" {print $2}')"
 fi
 normalization=no; normalization_json=null
-if normalization_json="$(php "$state_root/runner/lib/archive-normalization.php" "$state_root/archive/backup.zip" "$expected_sha" 2>/dev/null)"; then normalization=yes; fi
+if normalization_json="$(php "$state_root/runner/lib/archive-normalization.php" "$state_root/archive/backup.zip" "$expected_sha" "$provider" 2>/dev/null)"; then normalization=yes; fi
 
 guard="$target_root/wp-content/mu-plugins/mb-migrator-safety.php"
 if [[ "$expected_safety" == enabled ]]; then

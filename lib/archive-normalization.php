@@ -1,27 +1,21 @@
 <?php
 
 declare(strict_types=1);
+require_once __DIR__.'/provider-zip-layout.php';
 try {
-    if ($argc !== 3) {
+    if (!in_array($argc, [3, 4], true)) {
         throw new RuntimeException;
     }
     $zip = new ZipArchive;
     if ($zip->open($argv[1], ZipArchive::RDONLY) !== true || ! hash_equals($argv[2], hash_file('sha256', $argv[1]))) {
         throw new RuntimeException;
     }
-    $catalog = json_decode(file_get_contents(__DIR__.'/wp-engine-archive-rules.json'), true, 512, JSON_THROW_ON_ERROR);
-    $roots = [];
+    $provider = $argv[3] ?? 'wpengine';
+    $layout = providerZipLayout($zip, $provider);
+    $catalog = json_decode(file_get_contents(__DIR__.($provider === 'kinsta' ? '/kinsta-archive-rules.json' : '/wp-engine-archive-rules.json')), true, 512, JSON_THROW_ON_ERROR);
     $names = [];
-    for ($i = 0; $i < $zip->numFiles; $i++) {
-        $name = $zip->getNameIndex($i);
-        $names[] = $name;
-        if (preg_match('~\A(.*)wp-content/mysql\.sql\z~', $name, $m)) {
-            $roots[] = $m[1];
-        }
-    }
-    if (count($roots) !== 1) {
-        throw new RuntimeException;
-    }
+    for ($i = 0; $i < $zip->numFiles; $i++) $names[] = $zip->getNameIndex($i);
+    $roots = [$layout['root']];
     $rules = [];
     foreach ($names as $name) {
         if (substr($name, -1) === '/') {
@@ -47,7 +41,7 @@ try {
         }
     }
     ksort($rules, SORT_STRING);
-    echo json_encode(['profile_id' => 'wp-engine-v1', 'unknown_components_count' => 0, 'rules' => array_map(static fn ($id) => ['rule_id' => $id, 'outcome' => 'excluded_from_source'], array_keys($rules))], JSON_THROW_ON_ERROR)."\n";
+    echo json_encode(['profile_id' => $layout['profile'], 'unknown_components_count' => 0, 'rules' => array_map(static fn ($id) => ['rule_id' => $id, 'outcome' => 'excluded_from_source'], array_keys($rules))], JSON_THROW_ON_ERROR)."\n";
 } catch (Throwable $e) {
     fwrite(STDERR, "Archive normalization requires review; unknown components are blocked\n");
     exit(1);

@@ -1,0 +1,4 @@
+{
+  "mu-plugins/kinsta-mu-plugins.php": "kinsta.mu.loader-v1",
+  "mu-plugins/kinsta-mu-plugins": "kinsta.mu.platform-v1"
+}

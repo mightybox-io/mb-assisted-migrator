@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 // Read a bounded mysqldump subset as data. Never execute SQL or derive the baseline
 // from the imported destination. Unsupported dump syntax fails closed.
+require_once __DIR__.'/provider-zip-layout.php';
 const CONTENT_FIELDS = ['ID', 'post_type', 'post_status', 'post_name', 'post_title', 'post_content', 'post_excerpt', 'post_parent', 'menu_order'];
 function contentFail(): void
 {
@@ -216,7 +217,7 @@ function archiveContent(string $sql): array
     return $rows;
 }
 try {
-    if ($argc !== 6 || ! in_array($argv[1], ['inspect', 'verify'], true)) {
+    if (!in_array($argc, [6, 7], true) || ! in_array($argv[1], ['inspect', 'verify'], true)) {
         contentFail();
     }
     [, $mode,$archive,$sha,$old,$new] = $argv;
@@ -232,15 +233,8 @@ try {
     if ($zip->open($archive, ZipArchive::RDONLY) !== true) {
         contentFail();
     }
-    $names = [];
-    for ($i = 0; $i < $zip->numFiles; $i++) {
-        if (preg_match('~(?:^|/)wp-content/mysql\.sql$~', $zip->getNameIndex($i))) {
-            $names[] = $zip->getNameIndex($i);
-        }
-    }
-    if (count($names) !== 1) {
-        contentFail();
-    }
+    $layout = providerZipLayout($zip, $argv[6] ?? 'wpengine');
+    $names = [$layout['sql']];
     $stat = $zip->statName($names[0]);
     if ($stat['size'] > 67108864) {
         contentFail();
