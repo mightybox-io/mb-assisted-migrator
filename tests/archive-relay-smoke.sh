@@ -110,7 +110,7 @@ for category in plugins themes uploads; do
   : > "$T/wp-calls"
   if MB_MIGRATOR_ARCHIVE_POLICY="$fixture/policy.json" MB_MIGRATOR_ARCHIVE_SHA256="$sha" \
     "$ROOT_DIR/bin/mb-migrator" restore "$T/backup.zip" --provider=wpengine \
-      --target-root="$fixture/target" --stage-dir="$fixture/stage" --rollback-dir="$fixture/rollback" \
+      --target-root="$fixture/target" --rollback-dir="$fixture/rollback" \
       --old-url=https://source.example.test --new-url=https://destination.example.test \
       --search-replace --db-import=yes --mu-plugins=skip --root-extras=skip \
       --cleanup=no --safety=enable --yes > "$T/category-$category.log" 2>&1; then
@@ -228,9 +228,18 @@ for outcome in success failure; do
   printf previous-content > "$fixture/target/wp-content/uploads/before.txt"
   if [[ "$outcome" == failure ]]; then touch "$T/fail-import"; fi
   result=0
-  MB_MIGRATOR_ARCHIVE_POLICY="$fixture/policy.json" MB_MIGRATOR_ARCHIVE_SHA256="$sha" \
-    "$ROOT_DIR/bin/mb-migrator" restore "$T/backup.zip" --provider=wpengine \
-      --target-root="$fixture/target" --stage-dir="$fixture/stage" --rollback-dir="$fixture/rollback" \
+  import_environment=(env MB_MIGRATOR_ARCHIVE_POLICY="$fixture/policy.json" MB_MIGRATOR_ARCHIVE_SHA256="$sha")
+  import_arguments=(restore "$T/backup.zip" --provider=wpengine --stage-dir="$fixture/stage")
+  if [[ "$transport" == relay ]]; then
+    mkdir -p "$fixture/package/htdocs" "$fixture/package/database-package"
+    php -r '$z=new ZipArchive();$z->open($argv[1]);$z->extractTo($argv[2]);' "$T/backup.zip" "$fixture/package/htdocs"
+    mv "$fixture/package/htdocs/wp-content/mysql.sql" "$fixture/package/database-package/database.sql"
+    printf 'format=mb-wordpress-package-v1\nsource_url=https://source.example.test\n' > "$fixture/package/mb-wordpress-package-manifest"
+    import_environment=(env -u MB_MIGRATOR_ARCHIVE_POLICY -u MB_MIGRATOR_ARCHIVE_SHA256 MB_MIGRATOR_RELAY_REPLACEMENT=protected-v1)
+    import_arguments=(import-staged "$fixture/package")
+  fi
+  "${import_environment[@]}" "$ROOT_DIR/bin/mb-migrator" "${import_arguments[@]}" \
+      --target-root="$fixture/target" --rollback-dir="$fixture/rollback" \
       --old-url=https://source.example.test --new-url=https://destination.example.test \
       --search-replace --db-import=yes --mu-plugins=skip --root-extras=skip \
       --cleanup=no --safety=enable --replace-existing --yes > "$T/replacement-$outcome.log" 2>&1 || result=$?
