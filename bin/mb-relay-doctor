@@ -17,7 +17,7 @@ Non-mutating intermediary preflight:
   --source-known-hosts=PATH --destination-known-hosts=PATH
   --replace-existing        Check an explicitly acknowledged replacement
   --source-db-method=auto|wp-cli|native
-  --normalization-profile=none|wp-engine-v1|kinsta-v1
+  --normalization-profile=none|wp-engine-v1|kinsta-v1|rocket-net-v1
   --json                      Emit one structured result on stdout
 EOF
 }
@@ -186,8 +186,8 @@ available_kb="$(value_for "$target_output" available_kb)"
 [[ "$source_files_kb" =~ ^[0-9]+$ ]] || source_files_kb=0
 [[ "$normalization_unknown_count" =~ ^[0-9]+$ ]] || normalization_unknown_count=0
 
-if [[ "$normalization_profile" == kinsta-v1 && "$normalization_unknown_count" -gt 0 ]]; then
-  emit_result blocked migration.source_normalization_review_required "The Kinsta source contains unreviewed MU plugins. Ask MightyBox support to review them or use Guided Migration; do not remove source functionality just to pass this check." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
+if [[ ( "$normalization_profile" == kinsta-v1 || "$normalization_profile" == rocket-net-v1 ) && "$normalization_unknown_count" -gt 0 ]]; then
+  emit_result blocked migration.source_normalization_review_required "The selected provider source contains unreviewed MU plugins. Ask MightyBox support to review them or use Guided Migration; do not remove source functionality just to pass this check." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
   exit 1
 fi
 

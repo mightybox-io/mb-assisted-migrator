@@ -1259,3 +1259,7 @@ Kinsta MU components are excluded. Unknown MU/drop-ins block before destination
 commands. Source configuration and WordPress core are not imported. Keep the
 original ZIP unchanged and pass its inspected SHA-256. App admission is gated
 separately; local fixtures do not establish live provider acceptance.
+
+### Rocket.net SSH profile
+
+`rocket-net-v1` excludes only the reviewed `mu-plugins/cdn-cache-management.php` loader and `mu-plugins/cdn-cache-management/` family from the destination package. Source files and database options remain unchanged. Unknown top-level MU components block preflight and transfer; verification rejects residual reviewed provider components. Reviewed against CDN Cache Plugin 1.1.14; owned live acceptance is tracked separately in mightybox-io/mightybox#3995. This does not add Rocket.net ZIP support.

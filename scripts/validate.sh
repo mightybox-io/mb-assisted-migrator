@@ -68,6 +68,7 @@ for suite in "${smoke_suites[@]}"; do
 done
 
 RELAY_TEST_PROFILE=kinsta-v1 bash tests/relay-smoke.sh
+RELAY_TEST_PROFILE=rocket-net-v1 bash tests/relay-smoke.sh
 ARCHIVE_TEST_PROVIDER=kinsta bash tests/archive-relay-smoke.sh
 
 printf 'All validation checks passed.\n'

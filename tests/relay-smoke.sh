@@ -9,9 +9,14 @@ profile="${RELAY_TEST_PROFILE:-wp-engine-v1}"
 known_dir=wpengine-common
 known_rule=wpengine.mu.wpengine-common-v1
 unknown_count=1
-if [[ "$profile" == kinsta-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
   known_dir=kinsta-mu-plugins
   known_rule=kinsta.mu.platform-v1
+  unknown_count=0
+fi
+if [[ "$profile" == rocket-net-v1 ]]; then
+  known_dir=cdn-cache-management
+  known_rule=rocket.mu.platform-v1
   unknown_count=0
 fi
 mkdir -p "$T/source/wp-content/uploads" "$T/source/wp-content/mu-plugins/$known_dir" "$T/target/wp-content" "$T/bin" "$T/home"
@@ -125,13 +130,13 @@ if grep -Fq '< <(' "$ROOT_DIR/lib/remote-verification.sh"; then
 fi
 version_output="$("$ROOT_DIR/bin/mb-migrator" --version)"
 [[ "$version_output" == "mb-migrator $(<"$ROOT_DIR/VERSION")" ]]
-if [[ "$profile" == kinsta-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
   if "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
     --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
     --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
     --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
     --normalization-profile="$profile" --json > "$T/unknown.json"; then
-    echo 'Unreviewed Kinsta MU plugin unexpectedly passed' >&2; exit 1
+    echo 'Unreviewed provider MU plugin unexpectedly passed' >&2; exit 1
   fi
   grep -q 'migration.source_normalization_review_required' "$T/unknown.json"
   test -f "$T/source/wp-content/mu-plugins/customer-mu.php"
@@ -195,10 +200,10 @@ run_relay() {
     --normalization-profile="$profile" \
     --db-import=no --mu-plugins=skip --root-extras=skip --yes "$@"
 }
-if [[ "$profile" == kinsta-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
   printf custom > "$T/source/wp-content/mu-plugins/new-custom.php"
   if run_relay > "$T/changed-mu.log" 2>&1; then
-    echo 'New unreviewed Kinsta MU plugin unexpectedly copied' >&2; exit 1
+    echo 'New unreviewed provider MU plugin unexpectedly copied' >&2; exit 1
   fi
   test ! -e "$T/target/wp-content/uploads/test.txt"
   test -f "$T/source/wp-content/mu-plugins/new-custom.php"
@@ -237,13 +242,13 @@ grep -Fq "\"rule_id\":\"$known_rule\",\"outcome\":\"excluded\"" "$T/verified.jso
 grep -q "\"unknown_components_count\":$unknown_count" "$T/verified.json"
 grep -q '"permalink_mode":"plain"' "$T/verified.json"
 grep -q '"page_link_state":"working"' "$T/verified.json"
-if [[ "$profile" == kinsta-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
   mkdir -p "$T/target/wp-content/mu-plugins"
-  printf leftover > "$T/target/wp-content/mu-plugins/kinsta-mu-plugins.php"
+  printf leftover > "$T/target/wp-content/mu-plugins/$known_dir.php"
   if verify_relay > "$T/leftover-platform.json" 2> "$T/leftover-platform.log"; then
-    echo 'Leftover Kinsta platform plugin unexpectedly verified' >&2; exit 1
+    echo 'Leftover provider platform plugin unexpectedly verified' >&2; exit 1
   fi
-  rm "$T/target/wp-content/mu-plugins/kinsta-mu-plugins.php"
+  rm "$T/target/wp-content/mu-plugins/$known_dir.php"
 fi
 RELAY_NO_PAGE=1 verify_relay > "$T/no-page.json"
 grep -q '"page_links":null' "$T/no-page.json"

@@ -14,7 +14,7 @@ Intermediary migration (run on a machine that can SSH to both hosts):
   --source-identity=PATH --destination-identity=PATH
   --source-known-hosts=PATH --destination-known-hosts=PATH
   --source-db-method=auto|wp-cli|native
-  --normalization-profile=none|wp-engine-v1|kinsta-v1
+  --normalization-profile=none|wp-engine-v1|kinsta-v1|rocket-net-v1
   --state-dir=PATH           Private local cache, reused on subsequent catch-ups
   --recover-stale-lock       Recover only a proven dead same-host relay owner
 Restore options, including --db-import, --new-url, --safety and --yes, are
@@ -147,8 +147,8 @@ printf '%s\n' "$source_preflight_output"
 normalization_rule_ids="$(value_for "$source_preflight_output" normalization_rule_ids)"
 normalization_unknown_count="$(value_for "$source_preflight_output" normalization_unknown_count)"
 [[ "$normalization_unknown_count" =~ ^[0-9]+$ ]] || die "Invalid normalization preview"
-if [[ "$normalization_profile" == kinsta-v1 && "$normalization_unknown_count" -gt 0 ]]; then
-  die "Kinsta source MU plugins changed or require review; rerun compatibility before migrating"
+if [[ ( "$normalization_profile" == kinsta-v1 || "$normalization_profile" == rocket-net-v1 ) && "$normalization_unknown_count" -gt 0 ]]; then
+  die "Selected provider source MU plugins changed or require review; rerun compatibility before migrating"
 fi
 normalization_report="$work/package/mb-migrator-normalization-v1"
 {
