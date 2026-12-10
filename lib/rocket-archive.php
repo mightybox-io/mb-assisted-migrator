@@ -73,7 +73,9 @@ final class RocketArchiveView
                 $outer->close();
             }
             $this->expandedBytes = $maxBytes - $remaining;
-            $entries = $this->readTar($this->directory.'/home.tar', $maxEntries);
+            $tar = $this->readTar($this->directory.'/home.tar', $maxEntries);
+            $entries = $tar['entries'];
+            $this->entryCount = $tar['count'];
             if ($this->zip->open($this->directory.'/view.zip', ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
                 throw new RuntimeException('Archive view unavailable');
             }
