@@ -287,9 +287,7 @@ final class RocketArchiveView
             if (! $hasContent) {
                 throw new RuntimeException('Rocket WordPress content missing');
             }
-            $this->entryCount = $count + 1;
-
-            return $selected;
+            return ['entries' => $selected, 'count' => $count + 1];
         } finally {
             fclose($stream);
         }
