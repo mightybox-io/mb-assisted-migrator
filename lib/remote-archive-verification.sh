@@ -19,7 +19,7 @@ old_url="$(awk -F= '$1 == "old_url" {sub(/^[^=]*=/, ""); print; exit}' "$state_r
 manifest_sha="$(awk -F= '$1 == "archive_sha256" {print $2; exit}' "$state_root/archive-manifest")"
 [[ "$manifest_sha" == "$expected_sha" && "$old_url" =~ ^https?://[^[:space:]]+$ ]] || fail "archive manifest invalid"
 provider="$(awk -F= '$1 == "provider" {print $2; exit}' "$state_root/archive-manifest")"
-[[ "$provider" == wpengine || "$provider" == kinsta ]] || fail "archive provider invalid"
+[[ "$provider" == wpengine || "$provider" == kinsta || "$provider" == rocket ]] || fail "archive provider invalid"
 stage_content="$state_root/stage/htdocs/wp-content"
 [[ -d "$stage_content" && ! -L "$stage_content" ]] || fail "retained extracted content unavailable"
 migrated_files_count=0; media_count=0

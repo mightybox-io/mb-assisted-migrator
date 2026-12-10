@@ -6,13 +6,13 @@ try {
     if (!in_array($argc, [3, 4], true)) {
         throw new RuntimeException;
     }
-    $zip = new ZipArchive;
-    if ($zip->open($argv[1], ZipArchive::RDONLY) !== true || ! hash_equals($argv[2], hash_file('sha256', $argv[1]))) {
+    if (! hash_equals($argv[2], hash_file('sha256', $argv[1]))) {
         throw new RuntimeException;
     }
     $provider = $argv[3] ?? 'wpengine';
+    [$zip, $archiveView] = providerArchiveOpen($argv[1], $provider);
     $layout = providerZipLayout($zip, $provider);
-    $catalog = json_decode(file_get_contents(__DIR__.($provider === 'kinsta' ? '/kinsta-archive-rules.json' : '/wp-engine-archive-rules.json')), true, 512, JSON_THROW_ON_ERROR);
+    $catalog = json_decode(file_get_contents(__DIR__.(match ($provider) { 'kinsta' => '/kinsta-archive-rules.json', 'rocket' => '/rocket-archive-rules.json', default => '/wp-engine-archive-rules.json' })), true, 512, JSON_THROW_ON_ERROR);
     $names = [];
     for ($i = 0; $i < $zip->numFiles; $i++) $names[] = $zip->getNameIndex($i);
     $roots = [$layout['root']];

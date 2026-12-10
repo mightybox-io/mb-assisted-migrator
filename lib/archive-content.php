@@ -229,10 +229,7 @@ try {
             contentFail();
         }
     }
-    $zip = new ZipArchive;
-    if ($zip->open($archive, ZipArchive::RDONLY) !== true) {
-        contentFail();
-    }
+    [$zip, $archiveView] = providerArchiveOpen($archive, $argv[6] ?? 'wpengine');
     $layout = providerZipLayout($zip, $argv[6] ?? 'wpengine');
     $names = [$layout['sql']];
     $stat = $zip->statName($names[0]);
