@@ -202,7 +202,7 @@ normalization_scan() {
   local -a present_rules=()
   local unknown_count=0
 
-  case "$normalization_profile" in none|wp-engine-v1|kinsta-v1) ;; *) fail "unsupported normalization profile" ;; esac
+  case "$normalization_profile" in none|wp-engine-v1|kinsta-v1|rocket-net-v1) ;; *) fail "unsupported normalization profile" ;; esac
   for token in "${normalization_rule_tokens[@]}"; do
     rule_id="${token%%|*}"
     relative_path="${token#*|}"
