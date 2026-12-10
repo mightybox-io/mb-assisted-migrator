@@ -18,6 +18,7 @@ source "$ROOT_DIR/providers/legacy-mightybox.sh"
 source "$ROOT_DIR/providers/wordpress-package.sh"
 source "$ROOT_DIR/providers/wpengine.sh"
 source "$ROOT_DIR/providers/kinsta.sh"
+source "$ROOT_DIR/providers/rocket.sh"
 source "$ROOT_DIR/lib/rollback.sh"
 source "$ROOT_DIR/lib/replacement.sh"
 set_log_context restore setup
@@ -35,7 +36,7 @@ Usage:
   @@PROG@@ doctor --target-root=/srv/htdocs [--archive=ARCHIVE.tar.gz]
 
 Options:
-  --provider=auto|gridpane|legacy-mightybox|wordpress-package|wpengine|kinsta
+  --provider=auto|gridpane|legacy-mightybox|wordpress-package|wpengine|kinsta|rocket
                                       Export provider adapter. Default: auto
   --target-root=PATH                WordPress document root to restore into
   --archive=PATH                    Archive path for doctor preflight checks
@@ -305,6 +306,10 @@ case "$PROVIDER" in
       die "Could not auto-detect export provider"
     fi
     ;;
+  rocket)
+    rocket_detect "$ARCHIVE_INDEX" || die "Archive does not look like a Rocket backup"
+    PROVIDER_ADAPTER="rocket"
+    ;;
   kinsta)
     kinsta_detect "$ARCHIVE_INDEX" || die "Archive does not look like a Kinsta backup"
     PROVIDER_ADAPTER="kinsta"
@@ -371,7 +376,7 @@ verify_database_sql "$DB_OUTPUT"
 
 set_log_phase files
 if [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" && "$DRY_RUN" -ne 1 ]]; then
-  [[ ( "$PROVIDER" == wpengine || "$PROVIDER" == kinsta ) && "$SOURCE_IS_DIRECTORY" -eq 0 && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "${REPLACE_MANAGED_SYMLINKS:-0}" -eq 0 ]] || die "Unsupported archive verification policy"
+  [[ ( "$PROVIDER" == wpengine || "$PROVIDER" == kinsta || "$PROVIDER" == rocket ) && "$SOURCE_IS_DIRECTORY" -eq 0 && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "${REPLACE_MANAGED_SYMLINKS:-0}" -eq 0 ]] || die "Unsupported archive verification policy"
   [[ "$(php -r 'echo hash_file("sha256", $argv[1]);' "$ARCHIVE")" == "${MB_MIGRATOR_ARCHIVE_SHA256:-}" ]] || die "Archive policy digest mismatch"
   php "$ROOT_DIR/lib/archive-content.php" inspect "$ARCHIVE" "$MB_MIGRATOR_ARCHIVE_SHA256" "$OLD_URL" "$NEW_URL" "$PROVIDER" >/dev/null
   php "$ROOT_DIR/lib/archive-normalization.php" "$ARCHIVE" "$MB_MIGRATOR_ARCHIVE_SHA256" "$PROVIDER" >/dev/null

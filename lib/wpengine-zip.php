@@ -6,10 +6,7 @@ try {
     if (!class_exists('ZipArchive')) {
         throw new RuntimeException('WP Engine ZIP support requires PHP with the zip extension');
     }
-    $zip = new ZipArchive();
-    if ($zip->open($argv[2], ZipArchive::RDONLY) !== true) {
-        throw new RuntimeException('Cannot open backup ZIP');
-    }
+    [$zip, $archiveView] = providerArchiveOpen($argv[2], $provider);
     $entries = [];
     $roots = [];
     for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -93,7 +90,7 @@ try {
     } else {
         throw new RuntimeException('Unknown ZIP operation');
     }
-    $zip->close();
+    if ($archiveView !== null) $archiveView->close(); else $zip->close();
 } catch (Throwable $e) {
     fwrite(STDERR, '[wpengine:error] ' . $e->getMessage() . "\n");
     exit(1);

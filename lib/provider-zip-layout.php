@@ -5,7 +5,11 @@ declare(strict_types=1);
 /** Explicit provider layout, shared by extraction and independent evidence readers. */
 function providerZipLayout(ZipArchive $zip, string $provider): array
 {
-    if (!in_array($provider, ['wpengine', 'kinsta'], true)) throw new RuntimeException('Unsupported archive provider');
+    if (!in_array($provider, ['wpengine', 'kinsta', 'rocket'], true)) throw new RuntimeException('Unsupported archive provider');
+    if ($provider === 'rocket') {
+        foreach (['database.sql', 'public/wp-includes/version.php'] as $required) if ($zip->locateName($required) === false) throw new RuntimeException('Rocket layout unavailable');
+        return ['root' => 'public/', 'sql' => 'database.sql', 'profile' => 'rocket-net-v1'];
+    }
     $names = []; $sql = [];
     for ($i = 0; $i < $zip->numFiles; $i++) {
         $name = $zip->getNameIndex($i);
@@ -19,4 +23,17 @@ function providerZipLayout(ZipArchive $zip, string $provider): array
         $root = 'public/';
     } else $root = substr($sql[0], 0, -strlen('wp-content/mysql.sql'));
     return ['root' => $root, 'sql' => $sql[0], 'profile' => $provider === 'kinsta' ? 'kinsta-v1' : 'wp-engine-v1'];
+}
+
+/** Retain the view owner until all ZipArchive reads have finished. */
+function providerArchiveOpen(string $path, string $provider): array
+{
+    if ($provider === 'rocket') {
+        require_once __DIR__.'/rocket-archive.php';
+        $view = new \App\Services\Migrations\Archives\RocketArchiveView($path);
+        return [$view->zip, $view];
+    }
+    $zip = new ZipArchive();
+    if ($zip->open($path, ZipArchive::RDONLY) !== true) throw new RuntimeException('Cannot open backup ZIP');
+    return [$zip, null];
 }

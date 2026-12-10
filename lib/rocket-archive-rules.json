@@ -1,0 +1,4 @@
+{
+  "mu-plugins/cdn-cache-management.php": "rocket.mu.loader-v1",
+  "mu-plugins/cdn-cache-management": "rocket.mu.platform-v1"
+}

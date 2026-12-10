@@ -40,6 +40,10 @@ if [[ "$provider" == kinsta ]]; then
   ' "$T/backup.zip"
 fi
 
+if [[ "$provider" == rocket ]]; then
+  php "$ROOT_DIR/tests/rocket-relay-fixture.php" "$T/backup.zip"
+fi
+
 cat > "$T/bin/wp" <<'WP'
 #!/usr/bin/env bash
 set -eu
@@ -104,7 +108,11 @@ export ARCHIVE_RELAY_REAL_RSYNC="$REAL_RSYNC"
 export PATH="$T/bin:$PATH"
 sha="$(sha256sum "$T/backup.zip" | awk '{print $1}')"
 cp "$T/backup.zip" "$T/unknown.zip"
-php -r '$z=new ZipArchive();$z->open($argv[1]);$z->addFromString(($argv[2]==="kinsta" ? "public/" : "")."wp-content/mu-plugins/customer.php","custom");$z->close();' "$T/unknown.zip" "$provider"
+if [[ "$provider" == rocket ]]; then
+  php "$ROOT_DIR/tests/rocket-relay-fixture.php" "$T/unknown.zip" unknown
+else
+  php -r '$z=new ZipArchive();$z->open($argv[1]);$z->addFromString(($argv[2]==="kinsta" ? "public/" : "")."wp-content/mu-plugins/customer.php","custom");$z->close();' "$T/unknown.zip" "$provider"
+fi
 unknown_sha="$(sha256sum "$T/unknown.zip" | cut -d' ' -f1)"
 if "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/unknown.zip" --provider="$provider" \
   --destination=dest@test --target-root="$T/target" --archive-sha256="$unknown_sha" \
@@ -249,8 +257,11 @@ for outcome in success failure; do
   import_arguments=(restore "$T/backup.zip" --provider="$provider" --stage-dir="$fixture/stage")
   if [[ "$transport" == relay ]]; then
     mkdir -p "$fixture/package/htdocs" "$fixture/package/database-package"
-    php -r '$z=new ZipArchive();$z->open($argv[1]);$z->extractTo($argv[2]);' "$T/backup.zip" "$fixture/package/htdocs"
-    if [[ "$provider" == kinsta ]]; then
+    php -r 'require $argv[4]."/lib/provider-zip-layout.php";[$z,$view]=providerArchiveOpen($argv[1],$argv[3]);$z->extractTo($argv[2]);' "$T/backup.zip" "$fixture/package/htdocs" "$provider" "$ROOT_DIR"
+    if [[ "$provider" == rocket ]]; then
+      mv "$fixture/package/htdocs/database.sql" "$fixture/package/database-package/database.sql"
+      mv "$fixture/package/htdocs/public/wp-content" "$fixture/package/htdocs/wp-content"
+    elif [[ "$provider" == kinsta ]]; then
       mv "$fixture/package/htdocs/demo.sql" "$fixture/package/database-package/database.sql"
       mv "$fixture/package/htdocs/public/wp-content" "$fixture/package/htdocs/wp-content"
     else

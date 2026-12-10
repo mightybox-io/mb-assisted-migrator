@@ -1263,3 +1263,21 @@ separately; local fixtures do not establish live provider acceptance.
 ### Rocket.net SSH profile
 
 `rocket-net-v1` excludes only the reviewed `mu-plugins/cdn-cache-management.php` loader and `mu-plugins/cdn-cache-management/` family from the destination package. Source files and database options remain unchanged. Unknown top-level MU components block preflight and transfer; verification rejects residual reviewed provider components. Reviewed against CDN Cache Plugin 1.1.14; owned live acceptance is tracked separately in mightybox-io/mightybox#3995. This does not add Rocket.net ZIP support.
+
+
+### Rocket.net native manual backups
+
+`archive-relay BACKUP.zip --provider=rocket` accepts the reviewed native container:
+`README.md`, `database_archive.sql.gz`, and `homedir_files.tar.gz`. The TAR must use
+bounded USTAR records and contain one `HOME/public_html` WordPress installation.
+Only its WordPress content, version evidence and database enter a temporary private
+view. Home-directory SSH keys, SSO helpers and other account data are never copied.
+The conventional `HOME/www -> public_html` alias is ignored; other links, special
+files, duplicate paths, corruption, truncated streams and unsupported TAR formats
+are rejected before destination commands. Unknown MU components remain blocked.
+The original outer ZIP digest remains the verification and retained-state identity.
+Temporary views are removed on normal completion or exception; worker scratch
+requires capacity for both the nested expansion and view, with reserved headroom.
+SQL evidence retains the existing 64 MiB limit. This format support does not certify
+other plans, archive formats or site sizes; application admission must stay gated
+until runtime and owned-fixture acceptance finish.
