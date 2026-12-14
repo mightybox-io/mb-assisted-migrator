@@ -1308,3 +1308,20 @@ recovery after a partial SQL failure. No shared database is used.
 ### Generated xSpeed request log
 
 SSH relay collection and media verification exclude only `wp-content/uploads/xspeed/hits.log`, which xSpeed regenerates during normal requests. Other files in that directory remain transferred and verified, including missing or modified uploads. This rule does not apply to native provider ZIP import or exclude the xSpeed plugin itself. Retained protected SSH copies can use the current verifier through the application recheck workflow; no import or evidence rewrite is required.
+
+
+### xCloud Full Local Backup adapter (0.1.16)
+
+`archive-relay --provider=xcloud` accepts a transport ZIP with exactly the original
+`files.tar.gz` and `database.sql`. These are a matched xCloud Full Local Backup
+pair, packaged without modifying their bytes. The UI handles this packaging.
+The adapter bounds gzip/TAR expansion, validates GNU long names/checksums, rejects
+links and ambiguous roots, and exposes only WordPress content and SQL. The SQL
+limit is 64 MiB. The original transport digest remains the verification basis.
+
+The reviewed xCloud MU auto-login and cache drop-ins are excluded. The xSpeed
+plugin is retained, with only its generated `uploads/xspeed/hits.log` omitted.
+Custom database prefixes are inferred from SQL declarations and normalized by the
+existing identifier parser before mutation; values are not substring-replaced.
+The standard protected replacement/recovery/release/cleanup lifecycle applies.
+Application admission stays separately gated pending owned deployment acceptance.

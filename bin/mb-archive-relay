@@ -61,7 +61,7 @@ done
 
 [[ -f "$archive" && ! -L "$archive" ]] || die "Backup archive is unavailable or unsafe"
 archive="$(cd "$(dirname "$archive")" && pwd -P)/$(basename "$archive")"
-[[ "$provider" == wpengine || "$provider" == kinsta || "$provider" == rocket ]] || die "Unsupported archive provider"
+[[ "$provider" == wpengine || "$provider" == kinsta || "$provider" == rocket || "$provider" == xcloud ]] || die "Unsupported archive provider"
 [[ "$destination" =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+$ ]] || die "Expected USER@HOST destination"
 [[ "$target_root" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Target root must be an absolute path without shell characters"
 [[ "$destination_port" =~ ^[0-9]+$ && "$destination_port" -gt 0 && "$destination_port" -le 65535 ]] || die "Invalid destination SSH port"

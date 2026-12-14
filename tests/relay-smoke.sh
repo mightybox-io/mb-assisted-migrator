@@ -9,16 +9,17 @@ profile="${RELAY_TEST_PROFILE:-wp-engine-v1}"
 known_dir=wpengine-common
 known_rule=wpengine.mu.wpengine-common-v1
 unknown_count=1
-if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 || "$profile" == xcloud-v1 ]]; then
   known_dir=kinsta-mu-plugins
   known_rule=kinsta.mu.platform-v1
   unknown_count=0
 fi
-if [[ "$profile" == rocket-net-v1 ]]; then
+if [[ "$profile" == rocket-net-v1 || "$profile" == xcloud-v1 ]]; then
   known_dir=cdn-cache-management
   known_rule=rocket.mu.platform-v1
   unknown_count=0
 fi
+if [[ "$profile" == xcloud-v1 ]]; then known_dir=xcloud-auto-login; known_rule=xcloud.mu.auto-login-v1; unknown_count=0; fi
 mkdir -p "$T/source/wp-content/uploads" "$T/source/wp-content/mu-plugins/$known_dir" "$T/target/wp-content" "$T/bin" "$T/home"
 printf 'test-key\n' > "$T/source-key"
 printf 'test-key\n' > "$T/destination-key"
@@ -30,7 +31,12 @@ printf first > "$T/source/wp-content/uploads/test.txt"
 mkdir -p "$T/source/wp-content/uploads/xspeed"
 printf runtime-log > "$T/source/wp-content/uploads/xspeed/hits.log"
 printf real-upload > "$T/source/wp-content/uploads/xspeed/image.png"
-printf managed > "$T/source/wp-content/mu-plugins/$known_dir/loader.php"
+if [[ "$profile" == xcloud-v1 ]]; then
+  rmdir "$T/source/wp-content/mu-plugins/$known_dir"
+  printf managed > "$T/source/wp-content/mu-plugins/$known_dir.php"
+else
+  printf managed > "$T/source/wp-content/mu-plugins/$known_dir/loader.php"
+fi
 printf custom > "$T/source/wp-content/mu-plugins/customer-mu.php"
 ln -s test.txt "$T/source/wp-content/uploads/alias.txt"
 cat > "$T/bin/wp" <<'WP'
@@ -137,7 +143,7 @@ if grep -Fq '< <(' "$ROOT_DIR/lib/remote-verification.sh"; then
 fi
 version_output="$("$ROOT_DIR/bin/mb-migrator" --version)"
 [[ "$version_output" == "mb-migrator $(<"$ROOT_DIR/VERSION")" ]]
-if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 || "$profile" == xcloud-v1 ]]; then
   if "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
     --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
     --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
@@ -208,7 +214,7 @@ run_relay() {
     --normalization-profile="$profile" \
     --db-import=no --mu-plugins=skip --root-extras=skip --yes "$@"
 }
-if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 || "$profile" == xcloud-v1 ]]; then
   printf custom > "$T/source/wp-content/mu-plugins/new-custom.php"
   if run_relay > "$T/changed-mu.log" 2>&1; then
     echo 'New unreviewed provider MU plugin unexpectedly copied' >&2; exit 1
@@ -264,7 +270,7 @@ grep -Fq "\"rule_id\":\"$known_rule\",\"outcome\":\"excluded\"" "$T/verified.jso
 grep -q "\"unknown_components_count\":$unknown_count" "$T/verified.json"
 grep -q '"permalink_mode":"plain"' "$T/verified.json"
 grep -q '"page_link_state":"working"' "$T/verified.json"
-if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 ]]; then
+if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 || "$profile" == xcloud-v1 ]]; then
   mkdir -p "$T/target/wp-content/mu-plugins"
   printf leftover > "$T/target/wp-content/mu-plugins/$known_dir.php"
   if verify_relay > "$T/leftover-platform.json" 2> "$T/leftover-platform.log"; then
