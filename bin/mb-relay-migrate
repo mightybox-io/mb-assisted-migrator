@@ -184,7 +184,7 @@ while IFS= read -r exclude_path; do
   profile_excludes+=("--exclude=$exclude_path")
 done < <(normalization_profile_rsync_excludes "$normalization_profile")
 rsync -az --checksum --safe-links --partial --no-perms --no-owner --no-group -e "$source_transport" \
-  "${profile_excludes[@]}" \
+  "${profile_excludes[@]}" --exclude='/uploads/xspeed/hits.log' \
   --include='/plugins/***' --include='/themes/***' --include='/uploads/***' --include='/mu-plugins/***' --exclude='*' \
   "$source_host:$source_root/wp-content/" "$work/package/htdocs/wp-content/"
 ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command archive-root "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz"

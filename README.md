@@ -1304,3 +1304,7 @@ Run `php tests/database-prefix-smoke.php` and
 `python3 tests/database-prefix-real-db.py` additionally requires Docker and runs
 an isolated MariaDB container to check actual import, preserved values and
 recovery after a partial SQL failure. No shared database is used.
+
+### Generated xSpeed request log
+
+SSH relay collection and media verification exclude only `wp-content/uploads/xspeed/hits.log`, which xSpeed regenerates during normal requests. Other files in that directory remain transferred and verified, including missing or modified uploads. This rule does not apply to native provider ZIP import or exclude the xSpeed plugin itself. Retained protected SSH copies can use the current verifier through the application recheck workflow; no import or evidence rewrite is required.
