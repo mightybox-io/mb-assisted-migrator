@@ -1,0 +1,5 @@
+{
+  "mu-plugins/xcloud-auto-login.php": "xcloud.mu.auto-login-v1",
+  "object-cache.php": "xcloud.dropin.object-cache-v1",
+  "advanced-cache.php": "xcloud.dropin.advanced-cache-v1"
+}

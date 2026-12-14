@@ -18,7 +18,7 @@ Independent relay verification:
   --source-port=22 --destination-port=22
   --source-identity=PATH --destination-identity=PATH
   --source-known-hosts=PATH --destination-known-hosts=PATH
-  --normalization-profile=none|wp-engine-v1|kinsta-v1|rocket-net-v1
+  --normalization-profile=none|wp-engine-v1|kinsta-v1|rocket-net-v1|xcloud-v1
   --json                      Emit one privacy-safe structured receipt
 
 The receipt contains booleans, counts and SHA-256 digests only. It never emits
@@ -120,7 +120,7 @@ if [[ -n "$normalization_report" ]]; then
 elif [[ "$normalization_profile" != none ]]; then
   die "Normalization report is unavailable"
 fi
-if [[ ( "$normalization_profile" == kinsta-v1 || "$normalization_profile" == rocket-net-v1 ) ]]; then
+if [[ ( "$normalization_profile" == kinsta-v1 || "$normalization_profile" == rocket-net-v1 || "$normalization_profile" == xcloud-v1 ) ]]; then
   [[ "$normalization_unknown_count" == 0 ]] || die "Provider normalization contains unreviewed components"
   while IFS='|' read -r rule_id relative_path; do
     [[ -n "$rule_id" ]] || continue

@@ -2,7 +2,7 @@
 
 normalization_profile_validate() {
   case "$1" in
-    none|wp-engine-v1|kinsta-v1|rocket-net-v1) return 0 ;;
+    none|wp-engine-v1|kinsta-v1|rocket-net-v1|xcloud-v1) return 0 ;;
   esac
   return 1
 }
@@ -23,6 +23,11 @@ EOF
       cat <<'EOF'
 kinsta.mu.loader-v1|mu-plugins/kinsta-mu-plugins.php
 kinsta.mu.platform-v1|mu-plugins/kinsta-mu-plugins
+EOF
+      ;;
+    xcloud-v1)
+      cat <<'EOF'
+xcloud.mu.auto-login-v1|mu-plugins/xcloud-auto-login.php
 EOF
       ;;
     rocket-net-v1)

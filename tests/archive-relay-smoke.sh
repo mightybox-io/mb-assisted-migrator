@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/mb-archive-relay-test.XXXXXX")"
 # shellcheck disable=SC2154 # status is assigned inside this EXIT trap.
-trap 'status=$?; if [[ "$status" -ne 0 ]]; then find "$T" -maxdepth 1 -name "*.log" -type f -exec sh -c '\''cat "$1" >&2'\'' sh {} \;; fi; rm -rf "$T"' EXIT
+trap 'status=$?; if [[ "$status" -ne 0 ]]; then find "$T" -maxdepth 1 -name "*.log" -type f -exec sh -c '\''cat "$1" >&2'\'' sh {} \;; fi; if [[ "${MB_TEST_KEEP_TMP:-0}" == 1 ]]; then printf "Fixture: %s\n" "$T"; else rm -rf "$T"; fi' EXIT
 export ARCHIVE_RELAY_TEST_ROOT="$T"
 provider="${ARCHIVE_TEST_PROVIDER:-wpengine}"
 mkdir -p "$T/target/wp-content" "$T/bin" "$T/home" "$T/state"
@@ -40,8 +40,8 @@ if [[ "$provider" == kinsta ]]; then
   ' "$T/backup.zip"
 fi
 
-if [[ "$provider" == rocket ]]; then
-  php "$ROOT_DIR/tests/rocket-relay-fixture.php" "$T/backup.zip"
+if [[ "$provider" == rocket || "$provider" == xcloud ]]; then
+  php "$ROOT_DIR/tests/$provider-relay-fixture.php" "$T/backup.zip"
 fi
 
 cat > "$T/bin/wp" <<'WP'
@@ -60,7 +60,7 @@ case "$*" in
   *'option get permalink_structure'*) printf '' ;;
   *'option get home'*|*'option get siteurl'*) echo https://destination.example.test ;;
   *'db query SELECT 1'*) echo 1 ;;
-  *'db prefix'*) echo wp_ ;;
+  *'db prefix'*|*'config get table_prefix'*) echo wp_ ;;
   *'db export '*) while [[ "$1" != export ]]; do shift; done; printf 'CREATE TABLE old_table (`id` int);\n' > "$2" ;;
   *'db reset --yes'*) exit 0 ;;
   *'db import '*) [[ ! -f "$ARCHIVE_RELAY_TEST_ROOT/fail-import" ]] ;;
@@ -108,8 +108,8 @@ export ARCHIVE_RELAY_REAL_RSYNC="$REAL_RSYNC"
 export PATH="$T/bin:$PATH"
 sha="$(sha256sum "$T/backup.zip" | awk '{print $1}')"
 cp "$T/backup.zip" "$T/unknown.zip"
-if [[ "$provider" == rocket ]]; then
-  php "$ROOT_DIR/tests/rocket-relay-fixture.php" "$T/unknown.zip" unknown
+if [[ "$provider" == rocket || "$provider" == xcloud ]]; then
+  php "$ROOT_DIR/tests/$provider-relay-fixture.php" "$T/unknown.zip" unknown
 else
   php -r '$z=new ZipArchive();$z->open($argv[1]);$z->addFromString(($argv[2]==="kinsta" ? "public/" : "")."wp-content/mu-plugins/customer.php","custom");$z->close();' "$T/unknown.zip" "$provider"
 fi
@@ -258,7 +258,7 @@ for outcome in success failure; do
   if [[ "$transport" == relay ]]; then
     mkdir -p "$fixture/package/htdocs" "$fixture/package/database-package"
     php -r 'require $argv[4]."/lib/provider-zip-layout.php";[$z,$view]=providerArchiveOpen($argv[1],$argv[3]);$z->extractTo($argv[2]);' "$T/backup.zip" "$fixture/package/htdocs" "$provider" "$ROOT_DIR"
-    if [[ "$provider" == rocket ]]; then
+    if [[ "$provider" == rocket || "$provider" == xcloud ]]; then
       mv "$fixture/package/htdocs/database.sql" "$fixture/package/database-package/database.sql"
       mv "$fixture/package/htdocs/public/wp-content" "$fixture/package/htdocs/wp-content"
     elif [[ "$provider" == kinsta ]]; then

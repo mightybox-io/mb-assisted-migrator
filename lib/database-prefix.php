@@ -164,8 +164,24 @@ function normalizeDatabasePrefix(string $input, string $output, string $source, 
     } catch (Throwable $e) { fclose($out); unlink($output); throw $e; }
 }
 
+/** Infer one WordPress namespace from parsed table declarations, never stored text. */
+function detectDatabasePrefix(string $input): string
+{
+    $prefixes = [];
+    foreach (prefixStatements($input) as $statement) {
+        $tokens = prefixTokens($statement);
+        if (strtoupper($tokens[0][0] ?? '') !== 'CREATE') continue;
+        $positions = prefixTablePositions($tokens);
+        $name = $tokens[$positions[0]][0] ?? '';
+        if (preg_match('/\A([A-Za-z0-9_]{1,40})posts\z/', $name, $match)) $prefixes[$match[1]] = true;
+    }
+    if (count($prefixes) !== 1) throw new RuntimeException('Cannot identify one WordPress database prefix');
+    return array_key_first($prefixes);
+}
+
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     try {
+        if ($argc === 3 && $argv[1] === 'detect') { echo detectDatabasePrefix($argv[2]); exit; }
         if ($argc !== 5) throw new RuntimeException('Usage: database-prefix.php INPUT OUTPUT SOURCE_PREFIX TARGET_PREFIX');
         normalizeDatabasePrefix($argv[1], $argv[2], $argv[3], $argv[4]);
     } catch (Throwable $e) { fwrite(STDERR, '[database-prefix:error] '.$e->getMessage()."\n"); exit(1); }

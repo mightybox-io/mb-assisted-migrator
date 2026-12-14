@@ -20,6 +20,7 @@ SQL;
 function check(bool $ok, string $message): void { if (!$ok) throw new RuntimeException($message); }
 try {
     file_put_contents($dir.'/in.sql',$schema.$literals);
+    check(detectDatabasePrefix($dir.'/in.sql') === 'ymwe_', 'Prefix inference read a literal');
     normalizeDatabasePrefix($dir.'/in.sql',$dir.'/out.sql','ymwe_','wp_');
     $out=file_get_contents($dir.'/out.sql');
     foreach ($tables as $table) check(str_contains($out,"CREATE TABLE `wp_{$table}`"), 'Table missing: '.$table);
