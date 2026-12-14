@@ -75,14 +75,16 @@ content_digest="$(printf '%s' "$content_json" | php -r '
 ' "$home" "$siteurl")"
 [[ "$content_digest" =~ ^[a-f0-9]{64}$ ]] || fail "content digest is invalid"
 
+# xSpeed regenerates this exact request log on normal page views. It is not
+# uploaded media. Keep this exclusion identical to SSH collection below.
 uploads="$root/wp-content/uploads"
 media_count=0
 if [[ -d "$uploads" ]]; then
-  media_count="$(find "$uploads" -type f -print0 | awk 'BEGIN { RS="\0" } NF { count++ } END { print count + 0 }')"
+  media_count="$(find "$uploads" -type f ! -path "$uploads/xspeed/hits.log" -print0 | awk 'BEGIN { RS="\0" } NF { count++ } END { print count + 0 }')"
 fi
 media_digest="$({
   if [[ -d "$uploads" ]]; then
-    find "$uploads" -type f -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' file; do
+    find "$uploads" -type f ! -path "$uploads/xspeed/hits.log" -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' file; do
         relative="${file#"$uploads"/}"
         printf '%s\0%s\0' "$relative" "$(hash_file "$file")"
       done

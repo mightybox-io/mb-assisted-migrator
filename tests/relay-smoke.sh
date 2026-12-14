@@ -27,6 +27,9 @@ printf 'destination host key\n' > "$T/destination-known-hosts"
 printf '<?php\n' > "$T/source/wp-config.php"
 printf '<?php\n' > "$T/target/wp-config.php"
 printf first > "$T/source/wp-content/uploads/test.txt"
+mkdir -p "$T/source/wp-content/uploads/xspeed"
+printf runtime-log > "$T/source/wp-content/uploads/xspeed/hits.log"
+printf real-upload > "$T/source/wp-content/uploads/xspeed/image.png"
 printf managed > "$T/source/wp-content/mu-plugins/$known_dir/loader.php"
 printf custom > "$T/source/wp-content/mu-plugins/customer-mu.php"
 ln -s test.txt "$T/source/wp-content/uploads/alias.txt"
@@ -235,11 +238,25 @@ RELAY_IDENTITY_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$
 grep -q '^old_url_matches=2$' "$T/legacy-urls.log"
 RELAY_CONTENT_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" yes > "$T/content-urls.log"
 grep -q '^old_url_matches=1$' "$T/content-urls.log"
+test ! -e "$T/target/wp-content/uploads/xspeed/hits.log"
+[[ "$(cat "$T/target/wp-content/uploads/xspeed/image.png")" == real-upload ]]
+printf changed-log > "$T/target/wp-content/uploads/xspeed/hits.log"
 verify_relay > "$T/verified.json"
 php -r 'json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);' "$T/verified.json"
 grep -q '"status":"verified"' "$T/verified.json"
 grep -q '"run_id":"019a4dc8-d9ff-73f2-8e98-2e6905994c10"' "$T/verified.json"
 grep -q '"media":true' "$T/verified.json"
+printf tampered > "$T/target/wp-content/uploads/xspeed/image.png"
+if verify_relay > "$T/tampered-xspeed-image.json"; then
+  echo 'Changed upload beside the generated log unexpectedly passed' >&2; exit 1
+fi
+grep -q '"media":false' "$T/tampered-xspeed-image.json"
+rm "$T/target/wp-content/uploads/xspeed/image.png"
+if verify_relay > "$T/missing-xspeed-image.json"; then
+  echo 'Missing upload beside the generated log unexpectedly passed' >&2; exit 1
+fi
+grep -q '"media":false' "$T/missing-xspeed-image.json"
+printf real-upload > "$T/target/wp-content/uploads/xspeed/image.png"
 grep -q '"rollback":true' "$T/verified.json"
 grep -q '"public_https":true' "$T/verified.json"
 grep -q "\"profile_id\":\"$profile\"" "$T/verified.json"
