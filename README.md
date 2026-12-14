@@ -1281,3 +1281,26 @@ requires capacity for both the nested expansion and view, with reserved headroom
 SQL evidence retains the existing 64 MiB limit. This format support does not certify
 other plans, archive formats or site sizes; application admission must stay gated
 until runtime and owned-fixture acceptance finish.
+
+### Custom database prefixes in SSH packages
+
+New SSH and portable exports record the source database prefix. Before a restore
+changes destination files or prepares its rollback, the importer normalizes a
+different prefix to the destination's existing prefix. The managed `wp-config.php`
+is preserved. Only table identifiers and exact WordPress role/user metadata keys
+change; stored email addresses, usernames, serialized values and plugin content
+are not subject to a prefix search-and-replace.
+
+Normalization requires a complete single-site WordPress schema and standard
+SQL dump statements. Mixed namespaces, duplicate table names, multisite schemas,
+unsupported statements and individual statements larger than 64 MiB fail before
+restore. This handling applies to new portable/SSH packages with prefix metadata;
+it does not establish custom-prefix support for native provider ZIPs or older
+packages without that metadata. Live xCloud acceptance remains tracked in
+mightybox-io/mightybox#4243.
+
+Run `php tests/database-prefix-smoke.php` and
+`bash tests/database-prefix-package.sh` for parser and importer integration checks.
+`python3 tests/database-prefix-real-db.py` additionally requires Docker and runs
+an isolated MariaDB container to check actual import, preserved values and
+recovery after a partial SQL failure. No shared database is used.

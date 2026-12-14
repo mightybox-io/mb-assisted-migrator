@@ -295,6 +295,9 @@ case "$command_name" in
     command -v tar >/dev/null 2>&1 || fail "tar is unavailable"
     is_multisite && fail "WordPress Multisite is not supported"
     check_database_export
+    source_prefix="$(config_value table_prefix variable)" || fail "source database prefix is unavailable"
+    [[ "$source_prefix" =~ ^[A-Za-z0-9_]{1,40}$ ]] || fail "source database prefix is invalid"
+    printf 'table_prefix=%s\n' "$source_prefix"
     printf 'source_root=%s\n' "$source_root"
     printf 'source_config=%s\n' "$source_config"
     printf 'wp_cli=%s\n' "$(command -v wp 2>/dev/null || printf unavailable)"

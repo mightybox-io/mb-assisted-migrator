@@ -33,6 +33,8 @@ printf 'Checking Bash syntax in %d files...\n' "${#shell_files[@]}"
 bash -n "${shell_files[@]}"
 
 printf 'Checking PHP helper syntax...\n'
+php -l lib/database-prefix.php
+php tests/database-prefix-smoke.php
 php -l lib/migration-safety.php
 php -l lib/wpengine-zip.php
 php -l lib/provider-zip-layout.php
@@ -48,6 +50,7 @@ printf 'Running ShellCheck...\n'
 shellcheck -x -S warning "${shell_files[@]}"
 
 smoke_suites=(
+  tests/database-prefix-package.sh
   tests/replacement-smoke.sh
   tests/archive-evidence-smoke.sh
   tests/archive-file-policy-smoke.sh
@@ -69,6 +72,7 @@ for suite in "${smoke_suites[@]}"; do
   bash "$suite"
 done
 
+RELAY_SOURCE_PREFIX=ymwe_ bash tests/relay-smoke.sh
 RELAY_TEST_PROFILE=kinsta-v1 bash tests/relay-smoke.sh
 RELAY_TEST_PROFILE=rocket-net-v1 bash tests/relay-smoke.sh
 ARCHIVE_TEST_PROVIDER=kinsta bash tests/archive-relay-smoke.sh

@@ -46,14 +46,18 @@ case "$*" in
     echo sample-plugin
     [[ "${RELAY_TEST_HOST:-}" != source@test ]] || echo object-cache-pro ;;
   *'theme list --status=active --field=name'*) echo sample-theme ;;
-  *'db prefix'*) echo wp_ ;;
+  *'db prefix'*|*'config get table_prefix'*)
+    if [[ "${RELAY_TEST_HOST:-}" == source@test ]]; then printf '%s\n' "${RELAY_SOURCE_PREFIX:-wp_}"; else echo wp_; fi ;;
   *'search-replace '*--format=count*)
     if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
   *'db query SELECT 1'*) echo 1 ;;
   *'db export '*)
     [[ "${RELAY_FAIL_DATABASE:-0}" != 1 ]] || exit 77
     while [[ "$1" != export ]]; do shift; done
-    printf 'CREATE TABLE `wp_options` (`id` int);\n' > "$2" ;;
+    : > "$2"
+    for table in commentmeta comments links options postmeta posts term_relationships term_taxonomy termmeta terms usermeta users; do
+      printf 'CREATE TABLE `%s%s` (`id` int);\n' "${RELAY_SOURCE_PREFIX:-wp_}" "$table" >> "$2"
+    done ;;
   *'option get permalink_structure'*)
     if [[ "${RELAY_TEST_HOST:-}" == dest@test && "${RELAY_PERMALINK_MISMATCH:-0}" == 1 ]]; then echo '/different/%postname%/';
     else printf '%s' "${RELAY_PERMALINK_STRUCTURE:-}"; fi ;;
@@ -150,6 +154,7 @@ doctor_output="$("$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
   --json)"
 grep -q '"status":"ready"' <<< "$doctor_output"
 grep -q '"schema_version":1' <<< "$doctor_output"
+php -r '$d=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR); if ($d["source"]["table_prefix"] !== $argv[1] || $d["destination"]["table_prefix"] !== "wp_") exit(1);' "${RELAY_SOURCE_PREFIX:-wp_}" <<< "$doctor_output"
 grep -q '"permalink_mode":"plain"' <<< "$doctor_output"
 grep -q '"content_state":"clean"' <<< "$doctor_output"
 grep -q "\"profile_id\":\"$profile\"" <<< "$doctor_output"
