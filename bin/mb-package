@@ -78,7 +78,7 @@ collect_files_with_progress() {
 
 export_site() (
   local source_root="" output="" db_method="auto"
-  local work output_tmp checksum_tmp source_url package_stage
+  local work output_tmp checksum_tmp source_url package_stage preflight_output source_table_prefix
   set_log_context export setup
 
   while [[ $# -gt 0 ]]; do
@@ -125,7 +125,10 @@ export_site() (
   chmod 700 "$work" "$package_stage" "$package_stage/htdocs" "$package_stage/database-package"
 
   log "Preflighting WordPress source"
-  bash "$ROOT_DIR/lib/remote-source.sh" preflight "$source_root" "$db_method"
+  preflight_output="$(bash "$ROOT_DIR/lib/remote-source.sh" preflight "$source_root" "$db_method")"
+  printf '%s\n' "$preflight_output"
+  source_table_prefix="$(printf '%s\n' "$preflight_output" | sed -n 's/^table_prefix=//p')"
+  [[ "$source_table_prefix" =~ ^[A-Za-z0-9_]{1,40}$ ]] || die "Source database prefix is unavailable"
 
   set_log_phase files
   log "Collecting WordPress files"
@@ -142,6 +145,7 @@ export_site() (
   [[ "$source_url" != *$'\n'* && "$source_url" != *$'\r'* ]] || die "Detected source URL contains newlines"
   {
     printf 'format=mb-wordpress-package-v1\n'
+    printf 'source_table_prefix=%s\n' "$source_table_prefix"
     printf 'source_root=%s\n' "$source_root"
     [[ -z "$source_url" ]] || printf 'source_url=%s\n' "$source_url"
     printf 'created_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"

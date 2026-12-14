@@ -15,6 +15,7 @@ fail() {
 command -v rsync >/dev/null 2>&1 || fail "rsync is unavailable"
 command -v tar >/dev/null 2>&1 || fail "tar is unavailable"
 
+table_prefix=""
 wp_state="unavailable"
 content_state="unknown"
 content_items=0
@@ -22,6 +23,8 @@ user_count=0
 upload_files=0
 if command -v wp >/dev/null 2>&1 && (cd "$target_root" && wp --skip-plugins --skip-themes core is-installed >/dev/null 2>&1); then
   wp_state="installed"
+  table_prefix="$(cd "$target_root" && wp --skip-plugins --skip-themes db prefix)" || fail "target database prefix is unavailable"
+  [[ "$table_prefix" =~ ^[A-Za-z0-9_]{1,40}$ ]] || fail "target database prefix is invalid"
   content_items="$(cd "$target_root" && wp --skip-plugins --skip-themes post list --post_type=post,page,attachment --post_status=any --format=count 2>/dev/null)"
   user_count="$(cd "$target_root" && wp --skip-plugins --skip-themes user list --format=count 2>/dev/null)"
   [[ "$content_items" =~ ^[0-9]+$ ]] || fail "target content count could not be measured"
@@ -41,6 +44,7 @@ fi
 available_kb="$(df -Pk "$target_root" | awk 'NR == 2 {print $4}')"
 [[ "$available_kb" =~ ^[0-9]+$ ]] || fail "target free space could not be measured"
 
+printf 'table_prefix=%s\n' "$table_prefix"
 printf 'target_root=%s\n' "$target_root"
 printf 'wp_state=%s\n' "$wp_state"
 printf 'content_state=%s\n' "$content_state"
