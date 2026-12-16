@@ -20,7 +20,12 @@ while [[ "${1:-}" == --* ]]; do shift; done
 [[ "$1" == db ]]; shift
 case "$1" in
   export) [[ ! -f "$REPLACEMENT_TEST_ROOT/export-fails" ]] || exit 1; cp "$REPLACEMENT_TEST_ROOT/database" "$2" ;;
-  import) cp "$2" "$REPLACEMENT_TEST_ROOT/database" ;;
+  import)
+    if [[ -e "$REPLACEMENT_TEST_ROOT/import-silent-error" ]]; then
+      printf "ERROR 1054 (42S22): controlled recovery import failure\n" >&2
+      printf "Success: Imported database.\n"; exit 0
+    fi
+    cp "$2" "$REPLACEMENT_TEST_ROOT/database" ;;
   reset) printf reset >> "$REPLACEMENT_TEST_ROOT/resets"; : > "$REPLACEMENT_TEST_ROOT/database" ;;
   *) exit 1 ;;
 esac
@@ -70,6 +75,22 @@ printf broken-second-import > "$T/database"
 replacement_rollback "$T/target" "$ROLLBACK_DIR"
 test "$(cat "$T/database")" = second-database
 test "$(cat "$T/target/wp-content/uploads/shared.txt")" = second-content
+
+# A zero-exit SQL error cannot mark recovery complete or release the hold.
+ROLLBACK_DIR="$T/snapshot-import-error"
+rollback_prepare "$T/target"
+replacement_prepare "$T/target"
+touch "$T/import-silent-error"
+if (replacement_rollback "$T/target" "$ROLLBACK_DIR") > "$T/recovery-error.log" 2>&1; then
+  echo 'Recovery accepted a zero-exit SQL error' >&2; exit 1
+fi
+test ! -e "$ROLLBACK_DIR/restored"
+test -f "$T/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+test -f "$ROLLBACK_DIR/database-before.sql"
+rm "$T/import-silent-error"
+replacement_rollback "$T/target" "$ROLLBACK_DIR"
+test "$(cat "$T/database")" = second-database
+test ! -e "$T/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
 
 # Snapshot corruption must fail before resetting or importing a database.
 ROLLBACK_DIR="$T/snapshot-three"

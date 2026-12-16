@@ -19,6 +19,10 @@ smoke gate used by GitHub Actions:
 The command fails explicitly when a required local runtime is unavailable; a
 missing tool is never reported as a passing or skipped check.
 
+SQL imports and recovery reject database errors even when a hosting wrapper
+returns exit status zero. A failed import keeps its SQL and recovery evidence;
+it is never retried automatically through another database method.
+
 ## Inspected provider backup relay
 
 `archive-relay` is the non-interactive destination path for a provider backup

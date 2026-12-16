@@ -52,6 +52,7 @@ printf 'Running ShellCheck...\n'
 shellcheck -x -S warning "${shell_files[@]}"
 
 smoke_suites=(
+  tests/wpcli-import-smoke.sh
   tests/database-prefix-package.sh
   tests/replacement-smoke.sh
   tests/archive-evidence-smoke.sh

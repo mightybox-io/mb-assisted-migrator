@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 
+# Some managed WP-CLI wrappers return zero after mysql SOURCE errors. Inspect
+# both streams as well as the exit code. Do not echo SQL or database credentials
+# from diagnostics into the migration report, and do not buffer a whole import.
+wpcli_import_checked() (
+  set -o pipefail
+  wp_in_root "$1" --skip-plugins --skip-themes db import "$2" 2>&1 |
+    LC_ALL=C awk '
+      { gsub(/\033\[[0-9;]*m/, "") }
+      /^[[:space:]]*ERROR([[:space:]]+[0-9]+|:)/ { failed = 1 }
+      /^[[:space:]]*Error:/ { failed = 1 }
+      END { exit (failed ? 1 : 0) }
+    '
+)
+
 wpcli_import_db() {
   local target_root="$1"
   local sql_file="$2"
@@ -37,10 +51,11 @@ wpcli_import_db() {
   fi
 
   log "Importing database"
-  if [[ "$method" != "native" && "$wp_available" -eq 1 ]] && wp_in_root "$target_root" --skip-plugins --skip-themes db import "$sql_file"; then
+  if [[ "$method" != "native" && "$wp_available" -eq 1 ]]; then
+    # An attempted import can have partially changed the database. Never retry
+    # through another importer or delete its SQL after an ambiguous failure.
+    wpcli_import_checked "$target_root" "$sql_file" || die "WP-CLI target database import failed; retained recovery evidence"
     report "Target database method: wp-cli"
-  elif [[ "$method" == "wp-cli" ]]; then
-    die "WP-CLI target database import failed"
   else
     warn "Using native target database import"
     native_db_import "$target_root" "$sql_file"

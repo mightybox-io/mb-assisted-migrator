@@ -90,7 +90,7 @@ replacement_rollback() {
   # Reset removes tables introduced by the failed import before restoring the
   # previous complete database. Never apply the current source archive here.
   wp_in_root "$target" --skip-plugins --skip-themes db reset --yes || die "Recovery database reset failed"
-  wp_in_root "$target" --skip-plugins --skip-themes db import "$saved/database-before.sql" || die "Recovery database import failed"
+  wpcli_import_checked "$target" "$saved/database-before.sql" || die "Recovery database import failed"
   rsync -rlp --checksum --delete --exclude=/mu-plugins/mb-migrator-replacement-hold.php "$saved/full-content/" "$target/wp-content/" || die "Recovery file restore failed"
   replacement_verify_recovered "$target" "$saved"
   touch "$saved/restored"
