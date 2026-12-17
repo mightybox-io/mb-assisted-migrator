@@ -1,5 +1,11 @@
 # MB Migrator App Engine
 
+For an SSH source that only permits shell commands through root, source
+verification runs WP-CLI as the owner of the WordPress root. It does not run
+WordPress as root. Optional user WP-CLI packages are disabled for this check,
+so an unreadable provider package cannot prevent verification. A missing
+non-root owner or unavailable `runuser` fails verification closed.
+
 `mb-migrator` restores WordPress provider exports into a MightyBox-style WordPress document root.
 
 This is the independent command-line engine used by the MightyBox Assisted
