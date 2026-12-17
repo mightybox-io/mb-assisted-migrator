@@ -35,7 +35,18 @@ fi
 
 wp_site() (
   cd "$root" || return 1
-  wp --skip-plugins --skip-themes "$@"
+  if [[ "$role" == source && "$(id -u)" -eq 0 ]]; then
+    command -v runuser >/dev/null 2>&1 || fail "Cannot drop root privileges for source WP-CLI"
+    local owner
+    owner="$(stat -c %U "$root")" || fail "Cannot determine source site owner"
+    [[ "$owner" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ && "$owner" != root ]] || fail "Source site owner is invalid"
+    # GridPane's root SSH can execute shell commands while its site users may
+    # be SFTP-only. Run WordPress as the site owner and skip optional WP-CLI
+    # packages, which can be unreadable on older provider installations.
+    runuser -u "$owner" -- env WP_CLI_PACKAGES_DIR=/nonexistent wp --skip-plugins --skip-themes "$@"
+  else
+    wp --skip-plugins --skip-themes "$@"
+  fi
 )
 
 is_platform_plugin_excluded() {

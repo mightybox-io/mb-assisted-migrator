@@ -240,6 +240,41 @@ verify_relay() {
 }
 RELAY_IDENTITY_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" yes > "$T/scoped-urls.log"
 grep -q '^old_url_matches=0$' "$T/scoped-urls.log"
+# A root-only SSH shell must run source WordPress checks as the site owner.
+# Broken optional WP-CLI packages on the source must not block verification.
+mkdir -p "$T/root-bin"
+cat > "$T/root-bin/id" <<'ID'
+#!/usr/bin/env bash
+[[ "$*" == -u ]] && echo 0
+ID
+cat > "$T/root-bin/stat" <<'STAT'
+#!/usr/bin/env bash
+[[ "$1" == -c && "$2" == %U ]] || exit 1
+echo "${RELAY_SITE_OWNER:-siteowner}"
+STAT
+cat > "$T/root-bin/runuser" <<'RUNUSER'
+#!/usr/bin/env bash
+[[ "$1" == -u && "$2" == siteowner && "$3" == -- ]] || exit 1
+printf 'invoked\n' >> "$RELAY_RUNUSER_LOG"
+shift 3
+exec "$@"
+RUNUSER
+cat > "$T/root-bin/wp" <<'WP_ROOT'
+#!/usr/bin/env bash
+[[ "${WP_CLI_PACKAGES_DIR:-}" == /nonexistent ]] || exit 1
+exec "$RELAY_TEST_ROOT/bin/wp" "$@"
+WP_ROOT
+chmod +x "$T/root-bin/"*
+RELAY_RUNUSER_LOG="$T/runuser.log" PATH="$T/root-bin:$T/bin:$PATH" \
+  bash "$ROOT_DIR/lib/remote-verification.sh" source "$T/source" > "$T/root-source.log"
+grep -q '^wordpress=installed$' "$T/root-source.log"
+test -s "$T/runuser.log"
+root_invocations="$(wc -l < "$T/runuser.log")"
+if RELAY_SITE_OWNER=root RELAY_RUNUSER_LOG="$T/runuser.log" PATH="$T/root-bin:$T/bin:$PATH" \
+  bash "$ROOT_DIR/lib/remote-verification.sh" source "$T/source" > "$T/bad-owner.log" 2>&1; then
+  echo 'Root-owned source unexpectedly accepted' >&2; exit 1
+fi
+test "$(wc -l < "$T/runuser.log")" -eq "$root_invocations"
 RELAY_IDENTITY_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" no > "$T/legacy-urls.log"
 grep -q '^old_url_matches=2$' "$T/legacy-urls.log"
 RELAY_CONTENT_URLS=1 bash "$ROOT_DIR/lib/remote-verification.sh" destination "$T/target" https://destination.example.test disabled "" https://source.example.test "" yes > "$T/content-urls.log"
