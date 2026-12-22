@@ -79,11 +79,18 @@ printf called >> "$ARCHIVE_RELAY_TEST_ROOT/ssh-calls"
 host="$1"; shift
 [[ "$host" == dest@test ]] || exit 91
 export HOME="$ARCHIVE_RELAY_TEST_ROOT/home"
-if [[ "${1:-}" == bash && "${2:-}" == -s ]]; then exec "$@"; fi
+source "$GATEWAY_LIB"
+gateway "$*"
 if [[ "$*" == 'bash -lc '* ]]; then eval "set -- $*"; exec bash -c "$3"; fi
 exec bash -c "$*"
 SSH
 REAL_RSYNC="$(command -v rsync)"
+export GATEWAY_LIB="$ROOT_DIR/tests/fixtures/gateway.sh"
+export GATEWAY_WARNING='df: Warning: cannot read table of mounted file systems'
+export GATEWAY_HOST_ENV="$T/host-env.sh"
+cat > "$GATEWAY_HOST_ENV" <<'HOSTENV'
+[[ $- != *s* ]] || printf '%s\n' "$GATEWAY_WARNING" >&2
+HOSTENV
 cat > "$T/bin/rsync" <<'RSYNC'
 #!/usr/bin/env bash
 set -eu
