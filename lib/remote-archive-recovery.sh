@@ -51,14 +51,16 @@ if [[ "$outcome" == unchanged ]]; then
     fi
   done
 elif [[ -e "$saved/restored" ]]; then
-  replacement_validate_snapshot "$saved" >/dev/null
-  replacement_verify_recovered "$target" "$saved" >/dev/null
-  # A worker can stop between marking the verified restore and releasing its
-  # HTTP hold. Complete only that release; never import the database again.
+  # The restore was verified before it was marked; never import the database
+  # again. A worker can stop between that mark and releasing the HTTP hold:
+  # check once more, then release. Without the hold the site is live and has
+  # moved on, so a repeated recovery must not compare it with the snapshot.
   hold="$target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
   if [[ -e "$hold" || -L "$hold" ]]; then
     [[ ! -L "$target/wp-content/mu-plugins" && ! -L "$hold" ]] || exit 1
     cmp -s "$ROOT_DIR/lib/replacement-hold.php" "$hold" || exit 1
+    replacement_validate_snapshot "$saved" >/dev/null
+    replacement_verify_recovered "$target" "$saved" >/dev/null
     rm -f "$hold"
   fi
 else

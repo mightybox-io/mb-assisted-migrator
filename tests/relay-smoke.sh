@@ -511,7 +511,13 @@ recover_cut > "$T/killed-recover.json"
 test -e "$T/cache-flushed"
 grep -q '"verification_basis":"pre_replacement_snapshot"' "$T/killed-recover.json"
 assert_original_site
+# The released site takes traffic; a repeated recovery still succeeds and keeps what changed.
+printf 'fresh database\nand a visit\n' > "$T/database"
+rm -f "$T/cache-flushed"
 recover_cut > "$T/recover-again.json"
+grep -q '"status":"rolled_back"' "$T/recover-again.json"
+test -e "$T/cache-flushed"
+grep -q 'and a visit' "$T/database"
 
 # The importer reports a failure: the same refusal and the same way back.
 cut_relay failed
