@@ -10,15 +10,18 @@
 # answer fails. Unmarked lines, and the answer of a failed command, go to our
 # stderr so the cause stays visible.
 remote_answer() {
-  local command="${!#}" output line answer="" status="" ssh_status=0
+  local command="${!#}" output line answer="" status="" ssh_status=0 mangled=no
   output="$(ssh "${@:1:$#-1}" "{ ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed 's/^/mb-answer:/'")" || ssh_status=$?
   while IFS= read -r line; do
     case "$line" in
       mb-answer:mb-status=*) status="${line#mb-answer:mb-status=}" ;;
       mb-answer:*) answer+="${line#mb-answer:}"$'\n' ;;
+      # Unmarked text ran into an answer line: the answer is not whole.
+      *mb-answer:*) mangled=yes; printf '%s\n' "$line" >&2 ;;
       ?*) printf '%s\n' "$line" >&2 ;;
     esac
   done <<< "$output"
+  [[ "$mangled" == no ]] || status=""
   if [[ "$ssh_status" -eq 0 && "$status" == 0 ]]; then
     printf '%s' "$answer"
     return 0

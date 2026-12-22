@@ -144,9 +144,6 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
   rm -f "$source_errors"
   trap - EXIT
   case "$source_error" in
-    *"Permission denied"*|*"Could not resolve hostname"*|*"Connection timed out"*|*"Operation timed out"*|*"Connection refused"*|*"No route to host"*|*"Host key verification failed"*|*"REMOTE HOST IDENTIFICATION HAS CHANGED"*|*"Connection closed by"*|*"Connection reset by peer"*|*"kex_exchange_identification"*|*"Too many authentication failures"*)
-      emit_result blocked migration.source_ssh_unavailable "MightyBox could not authenticate to the source SSH account. Confirm the installed public key, SSH user, host, port, and account access."
-      ;;
     *"wp-content not found"*|*"wp-config.php is not readable"*)
       emit_result blocked migration.source_wordpress_root_invalid "The selected source root is not a readable WordPress installation. Confirm the provider's WordPress document root."
       ;;
@@ -161,6 +158,10 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
       ;;
     *"source file size could not be measured"*)
       emit_result blocked migration.source_size_unavailable "MightyBox could not measure the source WordPress files. Confirm that the SSH user can read the complete WordPress root."
+      ;;
+    # After the collector's own messages: a warning can carry the same words.
+    *"Permission denied"*|*"Could not resolve hostname"*|*"Connection timed out"*|*"Operation timed out"*|*"Connection refused"*|*"No route to host"*|*"Host key verification failed"*|*"REMOTE HOST IDENTIFICATION HAS CHANGED"*|*"Connection closed by"*|*"Connection reset by peer"*|*"kex_exchange_identification"*|*"Too many authentication failures"*)
+      emit_result blocked migration.source_ssh_unavailable "MightyBox could not authenticate to the source SSH account. Confirm the installed public key, SSH user, host, port, and account access."
       ;;
     *)
       emit_result blocked migration.source_remote_command_failed "The source SSH endpoint could not run MightyBox's non-interactive WordPress probe. Confirm that this SSH account permits non-interactive bash commands, then retry or use Guided Migration."

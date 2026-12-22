@@ -79,7 +79,9 @@ case "$*" in
     cp "$2" "$RELAY_TEST_ROOT/database" ;;
   *'search-replace '*' --recurse-objects'*'--format=count'*) if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
   *'search-replace '*) exit 0 ;;
-  *'cache flush'*) : > "$RELAY_TEST_ROOT/cache-flushed" ;;
+  *'cache flush'*)
+    : > "$RELAY_TEST_ROOT/cache-flushed"
+    [[ ! -e "$RELAY_TEST_ROOT/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php" ]] || : > "$RELAY_TEST_ROOT/flushed-while-held" ;;
   *'db export '*)
     [[ "${RELAY_FAIL_DATABASE:-0}" != 1 ]] || exit 77
     while [[ "$1" != export ]]; do shift; done
@@ -505,10 +507,11 @@ cut_relay killed
 test ! -e "$state_root/current-rollback"
 if verify_cut > "$T/killed-verify.json" 2>&1; then echo 'An unfinished import verified' >&2; exit 1; fi
 grep -q '"rollback":false' "$T/killed-verify.json"
-rm -f "$T/cache-flushed"
+rm -f "$T/cache-flushed" "$T/flushed-while-held"
 recover_cut > "$T/killed-recover.json"
-# The restored database is behind a persistent object cache that still holds the import's values.
-test -e "$T/cache-flushed"
+# The restored database is behind a persistent object cache that still holds the
+# import's values, which no request may see once the site is released.
+test -e "$T/flushed-while-held"
 grep -q '"verification_basis":"pre_replacement_snapshot"' "$T/killed-recover.json"
 assert_original_site
 # The released site takes traffic; a repeated recovery still succeeds and keeps what changed.
@@ -631,5 +634,15 @@ run_relay --replace-existing --db-import=yes --safety=enable --run-id="$run" > "
 verify_cut --replace-existing > "$T/replacement.json"
 php -r 'json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);' "$T/replacement.json"
 grep -q '"status":"verified"' "$T/replacement.json"
+
+# Unmarked text that runs into an answer line leaves no answer at all.
+(
+  # shellcheck source=lib/remote-answer.sh
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() { printf 'a warning without a newline: mb-answer:ready\nmb-answer:mb-status=0\n'; }
+  if remote_answer host true > "$T/mangled.log" 2>&1; then
+    echo 'A mangled answer was accepted' >&2; exit 1
+  fi
+)
 
 printf 'relay smoke test passed\n'

@@ -74,6 +74,9 @@ for path in "$source_identity" "$destination_identity" "$source_known_hosts" "$d
   [[ -z "$path" || ( -f "$path" && ! -L "$path" ) ]] || die "A required SSH identity or known-hosts file is unavailable"
 done
 need_cmd ssh; need_cmd rsync; need_cmd tar
+# A failed source stream holds the collector's messages after its data when the
+# source gateway merges stderr into stdout.
+stream_failed() { grep -a '^\[source-collector:' "$1" >&2 || true; die "$2"; }
 value_for() { printf '%s\n' "$1" | awk -F= -v key="$2" '$1 == key {sub(/^[^=]*=/, ""); print; exit}'; }
 source_ssh=(-p "$source_port" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
 dest_ssh=(-p "$destination_port" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
@@ -188,10 +191,10 @@ rsync -az --checksum --safe-links --partial --no-perms --no-owner --no-group -e 
   "${profile_excludes[@]}" --exclude='/uploads/xspeed/hits.log' \
   --include='/plugins/***' --include='/themes/***' --include='/uploads/***' --include='/mu-plugins/***' --exclude='*' \
   "$source_host:$source_root/wp-content/" "$work/package/htdocs/wp-content/"
-ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command archive-root "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz"
+ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command archive-root "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz" || stream_failed "$work/root.tar.gz" "Source file collection failed"
 tar -xzf "$work/root.tar.gz" -C "$work/package/htdocs"
 relay_phase database
-ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command export-db "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp"
+ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command export-db "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp" || stream_failed "$work/package/database-package/site.sql.tmp" "Source database export failed"
 [[ -s "$work/package/database-package/site.sql.tmp" ]] || die "Empty database export"
 mv "$work/package/database-package/site.sql.tmp" "$work/package/database-package/site.sql"
 source_url="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command get-url "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"

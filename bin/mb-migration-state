@@ -39,6 +39,10 @@ done
 [[ -d "$TARGET_ROOT/wp-content" ]] || die "Expected WordPress --target-root"
 TARGET_ROOT="$(cd "$TARGET_ROOT" && pwd -P)"
 guard="$TARGET_ROOT/wp-content/mu-plugins/mb-migrator-safety.php"
+# A persistent object cache would keep serving the database that was just replaced.
+flush_object_cache() {
+  wp_in_root "$TARGET_ROOT" --skip-plugins --skip-themes cache flush >/dev/null 2>&1 || warn "Flush the object cache by hand: wp cache flush"
+}
 if [[ "$command_name" == rollback ]]; then
   [[ -f "$ROLLBACK_DIR/target-root" && "$(cat "$ROLLBACK_DIR/target-root")" == "$TARGET_ROOT" ]] || die "Rollback target does not match"
   [[ ! -e "$ROLLBACK_DIR/restored" ]] || die "Rollback has already been applied"
@@ -47,6 +51,7 @@ if [[ "$command_name" == rollback ]]; then
     [[ -f "$ROLLBACK_DIR/snapshot-ready" ]] || die "Replacement snapshot did not finish; do not import a partial backup"
     confirm "Restore the complete pre-replacement database and content snapshot?" || die "Rollback cancelled"
     replacement_rollback "$TARGET_ROOT" "$ROLLBACK_DIR"
+    flush_object_cache
     log "Replacement rollback verified against the pre-import database and file snapshot."
     exit 0
   fi
@@ -62,6 +67,7 @@ if [[ "$command_name" == rollback ]]; then
   confirm "Restore database and files from $ROLLBACK_DIR, discarding changes since import?" || die "Rollback cancelled"
   if [[ -s "$ROLLBACK_DIR/database-before.sql" ]]; then
     wpcli_import_db "$TARGET_ROOT" "$ROLLBACK_DIR/database-before.sql" 1 0
+    flush_object_cache
   fi
   while IFS= read -r -d '' path; do rm -f "$TARGET_ROOT/$path"; done < "$ROLLBACK_DIR/added-files"
   # Managed hosts may allow file restoration while denying directory timestamp

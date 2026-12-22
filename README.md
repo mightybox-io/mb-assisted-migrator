@@ -1289,8 +1289,9 @@ first migration that 0.1.18 left unfinished has no snapshot to recover from.
 ### Managed SSH gateways and recovery (0.1.20)
 
 The WP Cloud SSH gateway delivers a remote command's stderr on stdout, so a
-harmless tool warning could become part of an answer. Every remote command whose
-output is read goes through `lib/remote-answer.sh`: the remote host marks the
+harmless tool warning could become part of an answer. The remote commands whose
+output `relay`, `archive-relay` and their doctor, verify and recover commands read
+go through `lib/remote-answer.sh`: the remote host marks the
 answer lines and the exit status, anything else goes to local stderr, and an
 answer without its status is refused. The source archive and database streams
 cannot be marked, so the source holds their stderr and sends it only on failure.
