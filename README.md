@@ -1031,6 +1031,7 @@ customer review.
 Rerun the same command for catch-up. Each run exports a fresh full database.
 Each successful import also records a new private rollback point as current; a
 failed export or import cannot replace that marker with stale rollback evidence.
+With `--run-id` (see below), a restore that starts clears the earlier marker.
 Persistent private caches on the workstation and destination allow rsync to send
 only changed file content, comparing checksums rather than only timestamps.
 The destination cache is compared with the workstation cache before import;
@@ -1258,6 +1259,26 @@ restore do not import the database again. This is replacement, not merging.
 The current snapshot limit is 1 GiB combined database/content. Capacity checks
 reserve additional restore space and refuse an unverified or oversized snapshot
 before replacing content. Host-managed files remain protected.
+
+### Recoverable SSH restores (0.1.19)
+
+`relay --run-id=UUID` makes the restore survive the connection that started it,
+for a first migration as well as a replacement. A first migration needs the same
+restore policy as a replacement (database import, safety enabled, MU plugins and
+root extras skipped) and takes the same complete snapshot before it changes the
+destination; it still copies and imports as a first migration does.
+
+- The importer runs on the destination with its output in a private file, so a
+  dropped connection cannot stop it part-way.
+- A first migration's rollback point becomes current only after the importer
+  succeeds, on the destination itself. An unfinished import never verifies.
+- `relay-recover` restores the snapshot, or reports
+  `"verification_basis":"destination_unchanged"` when the restore stopped before
+  the snapshot was complete and so changed nothing. It refuses while the importer
+  is still running.
+
+Runs started by 0.1.18 keep verifying, releasing and recovering with 0.1.19. A
+first migration that 0.1.18 left unfinished has no snapshot to recover from.
 
 ### Kinsta downloadable ZIP
 

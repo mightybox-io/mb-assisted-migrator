@@ -60,9 +60,24 @@ case "$*" in
   *'search-replace '*--format=count*)
     if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
   *'db query SELECT 1'*) echo 1 ;;
+  *'db reset '*) : > "$RELAY_TEST_ROOT/database" ;;
+  *'db import '*)
+    while [[ "$1" != import ]]; do shift; done
+    printf 'half imported\n' > "$RELAY_TEST_ROOT/database"
+    if [[ "${RELAY_CUT:-}" == killed ]]; then
+      kill -KILL -- "-$(ps -o pgid= "$$" | tr -d ' ')"
+    elif [[ "${RELAY_CUT:-}" == running ]]; then
+      : > "$RELAY_TEST_ROOT/importing"
+      for ((i = 0; i < 600; i++)); do [[ ! -e "$RELAY_TEST_ROOT/finish-import" ]] || break; sleep 0.1; done
+    fi
+    [[ "${RELAY_CUT:-}" != failed ]] || exit 1
+    cp "$2" "$RELAY_TEST_ROOT/database" ;;
+  *'search-replace '*' --recurse-objects'*'--format=count'*) if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
+  *'search-replace '*|*'cache flush'*) exit 0 ;;
   *'db export '*)
     [[ "${RELAY_FAIL_DATABASE:-0}" != 1 ]] || exit 77
     while [[ "$1" != export ]]; do shift; done
+    if [[ "${RELAY_TEST_HOST:-}" == dest@test ]]; then cp "$RELAY_TEST_ROOT/database" "$2"; exit 0; fi
     : > "$2"
     for table in commentmeta comments links options postmeta posts term_relationships term_taxonomy termmeta terms usermeta users; do
       printf 'CREATE TABLE `%s%s` (`id` int);\n' "${RELAY_SOURCE_PREFIX:-wp_}" "$table" >> "$2"
@@ -105,6 +120,16 @@ fi
 if [[ "$*" == 'bash -lc '* ]]; then
   [[ "${RELAY_FAIL_RESTORE:-0}" != 1 ]] || exit 78
   eval "set -- $*"
+  case "${RELAY_CUT:-}" in
+    # The destination kills the whole session with the importer in it.
+    killed) setsid --wait bash -c "$3"; exit 255 ;;
+    # The connection drops; the importer carries on without its caller.
+    running)
+      setsid bash -c "$3" > /dev/null 2>&1 < /dev/null &
+      for ((i = 0; i < 600; i++)); do [[ ! -e "$RELAY_TEST_ROOT/importing" ]] || break; sleep 0.1; done
+      exit 255 ;;
+    finished) bash -c "$3" > /dev/null 2>&1; exit 255 ;;
+  esac
   exec bash -c "$3"
 fi
 exec bash -c "$*"
@@ -393,4 +418,87 @@ grep -q -- '--recover-stale-lock' "$T/stale-lock-without-confirmation.log"
 run_relay --recover-stale-lock > "$T/recovered-lock.log" 2>&1
 grep -q 'Recovered relay lock from dead PID' "$T/recovered-lock.log"
 test ! -d "$relay_work/lock"
+# A first migration cut during the restore. Each case starts from a fresh destination.
+state_root="$(echo "$T/home/.local/state/mb-migrator/relay/"*)"
+first_url=https://source.example.test
+run=019a4dc8-d9ff-73f2-8e98-2e6905994c10
+fresh_destination() {
+  rm -rf "$T/target/wp-content" "$T/importing" "$T/finish-import" "$T/state"
+  mkdir -p "$T/target/wp-content/uploads" "$T/target/wp-content/themes/original"
+  printf original > "$T/target/wp-content/uploads/test.txt"
+  printf original > "$T/target/wp-content/themes/original/style.css"
+  printf 'fresh database\n' > "$T/database"
+}
+cut_relay() {
+  fresh_destination
+  if RELAY_CUT="$1" run_relay --db-import=yes --safety=enable --run-id="$run" > "$T/cut-$1.log" 2>&1; then
+    echo "A cut restore ($1) unexpectedly completed" >&2; exit 1
+  fi
+}
+verify_cut() {
+  "$ROOT_DIR/bin/mb-migrator" relay-verify source@test --destination=dest@test --source-root="$T/source" \
+    --target-root="$T/target" --run-id="$run" --expected-url="$first_url" --expected-safety=enabled \
+    --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
+    --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
+    --normalization-profile="$profile" --json
+}
+recover_cut() {
+  "$ROOT_DIR/bin/mb-migrator" relay-recover --destination=dest@test --target-root="$T/target" \
+    --relay-id="${state_root##*/}" --run-id="$run" --expected-url="$first_url" \
+    --destination-identity="$T/destination-key" --destination-known-hosts="$T/destination-known-hosts" --json
+}
+assert_original_site() {
+  [[ "$(cat "$T/database")" == 'fresh database' ]]
+  [[ "$(cat "$T/target/wp-content/uploads/test.txt")" == original ]]
+  [[ "$(cat "$T/target/wp-content/themes/original/style.css")" == original ]]
+  test ! -e "$T/target/wp-content/uploads/new.txt"
+  test ! -e "$T/target/wp-content/mu-plugins/mb-migrator-safety.php"
+  test ! -e "$T/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+}
+
+# Killed part-way: verification refuses, and recovery puts the fresh site back.
+cut_relay killed
+[[ "$(cat "$T/database")" == 'half imported' ]]
+test ! -e "$state_root/current-rollback"
+if verify_cut > "$T/killed-verify.json" 2>&1; then echo 'An unfinished import verified' >&2; exit 1; fi
+grep -q '"rollback":false' "$T/killed-verify.json"
+recover_cut > "$T/killed-recover.json"
+grep -q '"verification_basis":"pre_replacement_snapshot"' "$T/killed-recover.json"
+assert_original_site
+recover_cut > "$T/recover-again.json"
+
+# The importer reports a failure: the same refusal and the same way back.
+cut_relay failed
+if verify_cut > "$T/failed-verify.json" 2>&1; then echo 'A failed import verified' >&2; exit 1; fi
+recover_cut > "$T/failed-recover.json"
+assert_original_site
+
+# Still importing after the connection dropped: neither may act on it yet.
+cut_relay running
+if verify_cut > "$T/running-verify.json" 2>&1; then echo 'A running import verified' >&2; exit 1; fi
+if recover_cut > "$T/running-recover.log" 2>&1; then echo 'Recovery raced a running import' >&2; exit 1; fi
+touch "$T/finish-import"
+for ((i = 0; i < 600; i++)); do [[ -e "$state_root/import-pid" ]] || break; sleep 0.1; done
+test ! -e "$state_root/import-pid"
+verify_cut > "$T/finished-later.json"
+grep -q '"status":"verified"' "$T/finished-later.json"
+
+# Cut after the import finished: verification passes as it is.
+cut_relay finished
+verify_cut > "$T/finished.json"
+grep -q '"status":"verified"' "$T/finished.json"
+grep -q '"rollback":true' "$T/finished.json"
+test ! -e "$T/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+
+# Stopped before the snapshot was complete: nothing changed, and recovery proves it.
+cut_relay killed
+rm "$(cat "$state_root/pending-rollback")/snapshot-ready"
+printf 'fresh database\n' > "$T/database"
+rm -rf "$T/target/wp-content/uploads"; mkdir -p "$T/target/wp-content/uploads"
+printf original > "$T/target/wp-content/uploads/test.txt"
+recover_cut > "$T/unchanged-recover.json"
+grep -q '"verification_basis":"destination_unchanged"' "$T/unchanged-recover.json"
+grep -q '"snapshot":false' "$T/unchanged-recover.json"
+assert_original_site
+
 printf 'relay smoke test passed\n'
