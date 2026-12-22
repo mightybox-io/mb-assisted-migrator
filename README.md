@@ -1269,7 +1269,9 @@ root extras skipped) and takes the same complete snapshot before it changes the
 destination; it still copies and imports as a first migration does.
 
 - The importer runs on the destination with its output in a private file, so a
-  dropped connection cannot stop it part-way.
+  dropped connection does not break it by itself. A host may still end it: WP
+  Cloud was seen to do so shortly after the connection closed, which is what
+  recovery is for.
 - A first migration's rollback point becomes current only after the importer
   succeeds, on the destination itself. An unfinished import never verifies.
 - `relay-recover` restores the snapshot, or reports
@@ -1283,6 +1285,20 @@ destination; it still copies and imports as a first migration does.
 
 Runs started by 0.1.18 keep verifying, releasing and recovering with 0.1.19. A
 first migration that 0.1.18 left unfinished has no snapshot to recover from.
+
+### Managed SSH gateways and recovery (0.1.20)
+
+The WP Cloud SSH gateway delivers a remote command's stderr on stdout, so a
+harmless tool warning could become part of an answer. Every remote command whose
+output is read goes through `lib/remote-answer.sh`: the remote host marks the
+answer lines and the exit status, anything else goes to local stderr, and an
+answer without its status is refused. The source archive and database streams
+cannot be marked, so the source holds their stderr and sends it only on failure.
+
+`relay-recover` and `archive-recover` flush the object cache after restoring, so a
+persistent cache cannot keep serving the import's options. Repeating a recovery of
+a released site succeeds without comparing the live site with the snapshot again.
+Runs started by 0.1.18 or 0.1.19 keep verifying, releasing and recovering.
 
 ### Kinsta downloadable ZIP
 
