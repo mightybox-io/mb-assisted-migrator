@@ -7,9 +7,11 @@ ROOT_DIR="$remote/runner"
 [[ ! -L "$remote" && ! -L "$saved" ]] || exit 1
 outcome=recovered
 if [[ "$transport" == relay ]]; then
-  # A restore can outlive the SSH connection that started it. Never race it.
-  import_pid="$(cat "$remote/import-pid" 2>/dev/null || true)"
-  if [[ "$import_pid" =~ ^[0-9]+$ ]] && kill -0 "$import_pid" 2>/dev/null; then exit 1; fi
+  # A restore can outlive the SSH connection that started it. Never race it, or a
+  # second recovery: hold the importer's lock until this one and its children end.
+  command -v flock >/dev/null 2>&1 || exit 1
+  exec 9>>"$remote/restore.lock"
+  flock -n 9 || { printf busy; exit 0; }
   # The importer changes nothing but its HTTP hold before the snapshot is complete.
   [[ "$(cat "$saved/snapshot-ready" 2>/dev/null || true)" == replacement-v1 ]] || outcome=unchanged
 fi
@@ -23,9 +25,14 @@ case "$transport" in
   relay) [[ ! -L "$remote/current-run-id" && "$(cat "$remote/current-run-id")" == "$archive_sha" ]] || exit 1 ;;
   *) exit 1 ;;
 esac
-[[ "$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | sha256sum | awk '{print $1}')" == "$expected_helpers" ]] || exit 1
-mkdir "$remote/recovery-lock" || exit 1
-trap 'rmdir "$remote/recovery-lock"' EXIT
+# The second digest is 0.1.18's helpers, so runs it left held stay usable.
+helpers="$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | sha256sum | awk '{print $1}')"
+[[ "$helpers" == "$expected_helpers" || "$helpers" == 01565cc4f32a23e9f882142a049ce02fa4eec8b9e2e31d2d530066f469eab14e ]] || exit 1
+# A directory lock outlives a killed recovery, so the relay relies on its flock alone.
+if [[ "$transport" == archive ]]; then
+  mkdir "$remote/recovery-lock" || exit 1
+  trap 'rmdir "$remote/recovery-lock"' EXIT
+fi
 # shellcheck source=lib/util.sh
 source "$ROOT_DIR/lib/util.sh"
 # shellcheck source=lib/wp-cli.sh

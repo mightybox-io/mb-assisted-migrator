@@ -214,6 +214,8 @@ fi
 # against its snapshot at once; a first migration records it only once the importer
 # has finished, so until then only recovery can find its snapshot.
 if [[ -n "$run_id" ]]; then
+  # Stop here, before the destination is bound or changed: the restore cannot be locked without it.
+  ssh "${dest_ssh[@]}" "$destination" 'command -v flock >/dev/null' || die "The destination has no flock, so the restore cannot be protected"
   if [[ "$replace_existing" == yes ]]; then
     binding=current-rollback; policy=MB_MIGRATOR_RELAY_REPLACEMENT
   else

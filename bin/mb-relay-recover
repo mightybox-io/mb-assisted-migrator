@@ -62,6 +62,10 @@ output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$rem
 case "$output" in
   recovered) basis=pre_replacement_snapshot; snapshot=true ;;
   unchanged) basis=destination_unchanged; snapshot=false ;;
+  busy)
+    printf '{"schema_version":1,"tool_version":"%s","run_id":"%s","status":"busy","reason_code":"migration.recovery_busy"}\n' "$(<"$ROOT_DIR/VERSION")" "$run_id"
+    printf 'The restore is still finishing on the destination; try again in a few minutes\n' >&2
+    exit 75 ;;
   *) die "Recovery proof is invalid" ;;
 esac
 http_status="$(curl --proto '=https' --tlsv1.2 -sS -o /dev/null -w '%{http_code}' --max-time 30 "$expected_url")" || die "Recovered site HTTP check failed"

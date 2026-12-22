@@ -1274,8 +1274,12 @@ destination; it still copies and imports as a first migration does.
   succeeds, on the destination itself. An unfinished import never verifies.
 - `relay-recover` restores the snapshot, or reports
   `"verification_basis":"destination_unchanged"` when the restore stopped before
-  the snapshot was complete and so changed nothing. It refuses while the importer
-  is still running.
+  the snapshot was complete and so changed nothing.
+- The importer and recovery share one `flock` on the destination, held by their
+  children too. While either is alive, `relay-recover` exits 75 with
+  `"status":"busy"`. A destination without `flock` is refused before the restore.
+- `relay-doctor --run-id=UUID` applies the snapshot limits, the leftover-hold and
+  the `flock` requirements before anything is copied.
 
 Runs started by 0.1.18 keep verifying, releasing and recovering with 0.1.19. A
 first migration that 0.1.18 left unfinished has no snapshot to recover from.
