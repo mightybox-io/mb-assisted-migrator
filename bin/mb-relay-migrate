@@ -166,8 +166,8 @@ chmod 600 "$normalization_report"
 if [[ "$normalization_unknown_count" -gt 0 ]]; then
   warn "$normalization_unknown_count unclassified source MU-plugin component(s) will remain excluded by the migration policy"
 fi
-if [[ "$replace_existing" == yes ]]; then
-  [[ "$run_id" =~ ^[a-f0-9-]{36}$ ]] || die "Replacement requires a migration run UUID"
+if [[ "$replace_existing" == yes || -n "$run_id" ]]; then
+  [[ "$run_id" =~ ^[a-f0-9-]{36}$ ]] || die "A recoverable migration requires a migration run UUID"
 fi
 remote="$(ssh "${dest_ssh[@]}" "$destination" "umask 077; mkdir -p \"\$HOME/.local/state/mb-migrator/relay/$id\" && cd \"\$HOME/.local/state/mb-migrator/relay/$id\" && pwd -P")"
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Destination returned an unsupported staging path"
@@ -210,10 +210,22 @@ if [[ "${#restore_args[@]}" -gt 0 ]]; then
   for arg in "${restore_args[@]}"; do printf -v import_command '%s %q' "$import_command" "$arg"; done
 fi
 # Bind recovery before the importer can install a hold or change the destination.
-if [[ "$replace_existing" == yes ]]; then
-  printf -v binding_command 'umask 077; printf "%%s\\n" %q > %q; printf "%%s\\n" %q > %q' "$run_id" "$remote/current-run-id" "$rollback_dir" "$remote/current-rollback"
-  ssh "${dest_ssh[@]}" "$destination" "$binding_command" || die "Could not persist replacement recovery binding"
-  import_command="MB_MIGRATOR_RELAY_REPLACEMENT=protected-v1 $import_command"
+# `current-rollback` is the point verification trusts. A replacement may be verified
+# against its snapshot at once; a first migration records it only once the importer
+# has finished, so until then only recovery can find its snapshot.
+if [[ -n "$run_id" ]]; then
+  # Stop here, before the destination is bound or changed: the restore cannot be locked without it.
+  ssh "${dest_ssh[@]}" "$destination" 'command -v flock >/dev/null' || die "The destination has no flock, so the restore cannot be protected"
+  if [[ "$replace_existing" == yes ]]; then
+    binding=current-rollback; policy=MB_MIGRATOR_RELAY_REPLACEMENT
+  else
+    binding=pending-rollback; policy=MB_MIGRATOR_RELAY_SNAPSHOT
+  fi
+  printf -v binding_command 'umask 077; rm -f %q %q && printf "%%s\\n" %q > %q && printf "%%s\\n" %q > %q' \
+    "$remote/current-rollback" "$remote/pending-rollback" "$run_id" "$remote/current-run-id" "$rollback_dir" "$remote/$binding"
+  ssh "${dest_ssh[@]}" "$destination" "$binding_command" || die "Could not persist the recovery binding"
+  printf -v import_command '%s=protected-v1 bash %q %q %q %s' "$policy" \
+    "$remote/runner/lib/remote-restore.sh" "$remote" "$rollback_dir" "$import_command"
 fi
 lock_retain=yes
 relay_phase restore

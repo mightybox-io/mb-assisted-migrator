@@ -209,6 +209,13 @@ case "$CLEANUP_MODE" in ask|yes|no) ;; *) die "--cleanup must be ask, yes, or no
 if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
   [[ ( -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" || ( "${MB_MIGRATOR_RELAY_REPLACEMENT:-}" == protected-v1 && "$SOURCE_IS_DIRECTORY" -eq 1 && "$PROVIDER" == wordpress-package ) ) && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "Replacement requires a protected archive or SSH relay policy"
 fi
+# A recoverable first migration takes the same verified snapshot as a replacement,
+# but keeps the first-migration copy and import.
+RELAY_SNAPSHOT=0
+if [[ "${MB_MIGRATOR_RELAY_SNAPSHOT:-}" == protected-v1 && "$REPLACE_EXISTING" -eq 0 ]]; then
+  [[ "$SOURCE_IS_DIRECTORY" -eq 1 && "$PROVIDER" == wordpress-package && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "A recoverable first migration requires the protected SSH relay policy"
+  RELAY_SNAPSHOT=1
+fi
 if [[ "$DB_IMPORT_MODE" != "no" && "$DRY_RUN" -ne 1 ]]; then
   IMPORT_DB=1
 fi
@@ -414,7 +421,7 @@ if [[ -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" && "$DRY_RUN" -ne 1 ]]; then
 fi
 if [[ "$DRY_RUN" -ne 1 ]]; then
   rollback_prepare "$TARGET_ROOT"
-  if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
+  if [[ "$REPLACE_EXISTING" -eq 1 || "$RELAY_SNAPSHOT" -eq 1 ]]; then
     replacement_prepare "$TARGET_ROOT"
   fi
   if [[ "$SAFETY_MODE" == "enable" ]]; then
@@ -451,6 +458,9 @@ fi
 set_log_phase database
 if [[ "$REPLACE_EXISTING" -eq 1 && "$DRY_RUN" -ne 1 ]]; then
   wp_in_root "$TARGET_ROOT" --skip-plugins --skip-themes db reset --yes
+fi
+# The snapshot already holds the database backup; a second export would replace it.
+if [[ ( "$REPLACE_EXISTING" -eq 1 || "$RELAY_SNAPSHOT" -eq 1 ) && "$DRY_RUN" -ne 1 ]]; then
   SKIP_DB_BACKUP=1
   TARGET_DB_METHOD=wp-cli
 fi
@@ -463,7 +473,7 @@ if [[ "$SEARCH_REPLACE" -eq 1 ]]; then
 fi
 
 if [[ "$DRY_RUN" -ne 1 ]]; then
-  if [[ "$REPLACE_EXISTING" -eq 1 ]]; then
+  if [[ "$REPLACE_EXISTING" -eq 1 || "$RELAY_SNAPSHOT" -eq 1 ]]; then
     rm -f "$TARGET_ROOT/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
   fi
   "$ROOT_DIR/bin/mb-migrator" safety status "--target-root=$TARGET_ROOT" --files-only

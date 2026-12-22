@@ -10,28 +10,50 @@ replacement_content_kb() {
   printf '%s\n' "$(((bytes + 1023) / 1024))"
 }
 
+# The limits of a complete snapshot, shared with the compatibility check.
+replacement_snapshot_limit_kb=1048576
+
+replacement_unheld() {
+  local mu="$1/wp-content/mu-plugins"
+  [[ ! -e "$mu/mb-migrator-replacement-hold.php" && ! -L "$mu/mb-migrator-replacement-hold.php" && ! -e "$mu/mb-migrator-safety.php" ]]
+}
+
+replacement_free_kb() {
+  df -Pk "$1" | awk 'NR == 2 {print $4}'
+}
+
+replacement_content_fits() {
+  local content_kb="$1" available_kb="$2"
+  [[ "$content_kb" =~ ^[0-9]+$ && "$available_kb" =~ ^[0-9]+$ && "$content_kb" -lt "$replacement_snapshot_limit_kb" && "$available_kb" -gt $((replacement_snapshot_limit_kb * 2 + 524288)) ]]
+}
+
+replacement_total_fits() {
+  local content_kb="$1" database_bytes="$2"
+  [[ "$((content_kb + (database_bytes + 1023) / 1024))" -le "$replacement_snapshot_limit_kb" ]]
+}
+
 replacement_prepare() {
   local target="$1" hold="$1/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
   printf 'replacement-v1\n' > "$ROLLBACK_DIR/replacement-mode"
   command -v wp >/dev/null 2>&1 || die "Replacement requires WP-CLI"
   [[ -d "$target/wp-content" && ! -L "$target/wp-content" ]] || die "Replacement content root is unsafe"
   [[ ! -L "$target/wp-content/mu-plugins" ]] || die "Replacement requires a writable MU directory"
-  [[ ! -e "$hold" && ! -L "$hold" && ! -e "$target/wp-content/mu-plugins/mb-migrator-safety.php" ]] || die "Destination has an unresolved migration hold"
-  local existing_kb available_kb snapshot_limit_kb=1048576
+  replacement_unheld "$target" || die "Destination has an unresolved migration hold"
+  local existing_kb available_kb
   existing_kb="$(replacement_content_kb "$target/wp-content")"
-  available_kb="$(df -Pk "$target" | awk 'NR == 2 {print $4}')"
-  [[ "$existing_kb" =~ ^[0-9]+$ && "$available_kb" =~ ^[0-9]+$ && "$existing_kb" -lt "$snapshot_limit_kb" && "$available_kb" -gt $((snapshot_limit_kb * 2 + 524288)) ]] || die "Replacement snapshot exceeds the bounded capacity budget"
+  available_kb="$(replacement_free_kb "$target")"
+  replacement_content_fits "$existing_kb" "$available_kb" || die "Replacement snapshot exceeds the bounded capacity budget"
   mkdir -p "$target/wp-content/mu-plugins"
   install -m 644 "$ROOT_DIR/lib/replacement-hold.php" "$hold"
-  (set +o posix; ulimit -f "$((snapshot_limit_kb - existing_kb))"; wp_in_root "$target" --skip-plugins --skip-themes db export "$ROLLBACK_DIR/database-before.sql" --skip-comments --skip-dump-date --order-by-primary --hex-blob) || die "Replacement database snapshot failed or exceeded its limit"
+  (set +o posix; ulimit -f "$((replacement_snapshot_limit_kb - existing_kb))"; wp_in_root "$target" --skip-plugins --skip-themes db export "$ROLLBACK_DIR/database-before.sql" --skip-comments --skip-dump-date --order-by-primary --hex-blob) || die "Replacement database snapshot failed or exceeded its limit"
   [[ -s "$ROLLBACK_DIR/database-before.sql" ]] || die "Replacement database snapshot is empty"
   chmod 600 "$ROLLBACK_DIR/database-before.sql"
   existing_kb="$(replacement_content_kb "$target/wp-content")"
-  available_kb="$(df -Pk "$target" | awk 'NR == 2 {print $4}')"
+  available_kb="$(replacement_free_kb "$target")"
   [[ "$existing_kb" =~ ^[0-9]+$ && "$available_kb" =~ ^[0-9]+$ && "$available_kb" -gt $((existing_kb * 2 + 524288)) ]] || die "Replacement snapshot capacity is insufficient"
   local database_bytes
   database_bytes="$(wc -c < "$ROLLBACK_DIR/database-before.sql")"
-  [[ "$((existing_kb + (database_bytes + 1023) / 1024))" -le "$snapshot_limit_kb" ]] || die "Replacement snapshot exceeds the bounded capacity budget"
+  replacement_total_fits "$existing_kb" "$database_bytes" || die "Replacement snapshot exceeds the bounded capacity budget"
   mkdir -p "$ROLLBACK_DIR/full-content"
   rsync -rlp --checksum --exclude=/mu-plugins/mb-migrator-replacement-hold.php "$target/wp-content/" "$ROLLBACK_DIR/full-content/" || die "Replacement file snapshot failed"
   [[ -z "$(rsync -rlpn --checksum --delete --itemize-changes --exclude=/mu-plugins/mb-migrator-replacement-hold.php "$target/wp-content/" "$ROLLBACK_DIR/full-content/")" ]] || die "Replacement files changed during snapshot"

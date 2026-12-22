@@ -76,7 +76,7 @@ source_host="$1"; shift
 destination=""; source_root=""; target_root=""; source_port=22; destination_port=22
 source_identity=""; destination_identity=""; source_known_hosts=""; destination_known_hosts=""
 method=auto; normalization_profile=none
-replace_existing=no; json=no
+replace_existing=no; json=no; run_id=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --destination=*) destination="${1#*=}" ;;
@@ -90,6 +90,7 @@ while [[ $# -gt 0 ]]; do
     --destination-known-hosts=*) destination_known_hosts="${1#*=}" ;;
     --source-db-method=*) method="${1#*=}" ;;
     --replace-existing) replace_existing=yes ;;
+    --run-id=*) run_id="${1#*=}" ;;
     --normalization-profile=*) normalization_profile="${1#*=}" ;;
     --json) json=yes ;;
     *) emit_result blocked migration.preflight_invalid "Unknown relay preflight option."; exit 2 ;;
@@ -114,6 +115,7 @@ for port in "$source_port" "$destination_port"; do
 done
 case "$method" in auto|wp-cli|native) ;; *) emit_result blocked migration.preflight_invalid "Invalid source database method."; exit 2 ;; esac
 normalization_profile_validate "$normalization_profile" || { emit_result blocked migration.preflight_invalid "Invalid normalization profile."; exit 2; }
+[[ -z "$run_id" || "$run_id" =~ ^[a-f0-9-]{36}$ ]] || { emit_result blocked migration.preflight_invalid "Invalid migration run UUID."; exit 2; }
 
 for path in "$source_identity" "$destination_identity" "$source_known_hosts" "$destination_known_hosts"; do
   if [[ -n "$path" && ( ! -f "$path" || -L "$path" ) ]]; then
@@ -213,6 +215,24 @@ if [[ "$replace_existing" == yes ]]; then required_kb=$((required_kb + 2621440))
 if [[ "$source_files_kb" -eq 0 || "$available_kb" -lt "$required_kb" ]]; then
   emit_result blocked migration.destination_capacity_insufficient "The destination does not have the conservative free-space budget required for transfer and rollback." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
   exit 1
+fi
+
+# A recoverable migration saves the destination before changing it. Refuse now, not after the copy.
+if [[ -n "$run_id" ]]; then
+  snapshot="$(tar -czf - -C "$ROOT_DIR" lib/util.sh lib/wp-cli.sh lib/replacement.sh lib/replacement-files.php lib/remote-snapshot-check.sh |
+    ssh "${dest_ssh[@]}" "$destination" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -xzf - -C \"\$d\" && bash \"\$d/lib/remote-snapshot-check.sh\" '$target_root'" 2>/dev/null)" || snapshot=failed
+  case "$snapshot" in
+    ready) ;;
+    too_large) snapshot_code=migration.destination_snapshot_too_large; snapshot_message="This site already has more than 1 GB of content, so MightyBox cannot keep a full copy to go back to. Use a new site or Guided Migration." ;;
+    no_space) snapshot_code=migration.destination_snapshot_space; snapshot_message="This site has less than 2.5 GB of free disk space, so MightyBox cannot keep a full copy to go back to. Free up space, use a new site, or use Guided Migration." ;;
+    held) snapshot_code=migration.destination_safety_hold_present; snapshot_message="A safety hold from an earlier migration is still on this site. Use a new site or Guided Migration, or contact support." ;;
+    no_lock) snapshot_code=migration.destination_lock_unavailable; snapshot_message="This site cannot protect a running migration from being started twice. Use Guided Migration or contact support." ;;
+    *) snapshot_code=migration.destination_preflight_failed; snapshot_message="MightyBox could not check that this site can be saved before the migration. Try again." ;;
+  esac
+  if [[ "$snapshot" != ready ]]; then
+    emit_result blocked "$snapshot_code" "$snapshot_message" "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
+    exit 1
+  fi
 fi
 
 emit_result ready "" "Source and destination compatibility preflight passed." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
