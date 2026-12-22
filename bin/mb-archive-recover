@@ -4,6 +4,7 @@ umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/util.sh"
+source "$ROOT_DIR/lib/remote-answer.sh"
 set_log_context archive-recover verify
 
 usage() {
@@ -52,13 +53,13 @@ dest_ssh=(-p "$destination_port" -o BatchMode=yes -o ConnectTimeout=20 -o Server
 [[ -z "$destination_known_hosts" ]] || dest_ssh+=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$destination_known_hosts")
 if command -v sha256sum >/dev/null 2>&1; then hash=(sha256sum); else hash=(shasum -a 256); fi
 id="$(printf '%s' "$archive_sha|$destination|$destination_port|$target_root" | "${hash[@]}" | cut -c1-20)"
-remote="$(ssh "${dest_ssh[@]}" "$destination" "cd \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" 2>/dev/null && pwd -P")" || remote=""
+remote="$(remote_answer "${dest_ssh[@]}" "$destination" "cd \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" 2>/dev/null && pwd -P")" || remote=""
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Retained archive restore state is unavailable"
-rollback_dir="$(ssh "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
+rollback_dir="$(remote_answer "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
 case "$rollback_dir" in "$remote"/rollback-[A-Za-z0-9._-]*) ;; *) rollback_dir="" ;; esac
 [[ "$rollback_dir" =~ ^/[A-Za-z0-9._/-]+$ && "${rollback_dir%/*}" == "$remote" ]] || die "Replacement snapshot is unavailable"
 helper_sha="$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | "${hash[@]}" | awk '{print $1}')"
-output="$(ssh "${dest_ssh[@]}" "$destination" bash -s -- "$remote" "$target_root" "$archive_sha" "$rollback_dir" "$expected_url" "$helper_sha" < "$ROOT_DIR/lib/remote-archive-recovery.sh")" || die "Replacement recovery could not be verified; retained state requires review"
+output="$(remote_answer "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$remote" "$target_root" "$archive_sha" "$rollback_dir" "$expected_url" "$helper_sha")" < "$ROOT_DIR/lib/remote-archive-recovery.sh")" || die "Replacement recovery could not be verified; retained state requires review"
 [[ "$output" == recovered ]] || die "Recovery proof is invalid"
 http_status="$(curl --proto '=https' --tlsv1.2 -sS -o /dev/null -w '%{http_code}' --max-time 30 "$expected_url")" || die "Recovered site HTTP check failed"
 [[ "$http_status" =~ ^[23][0-9][0-9]$ ]] || die "Recovered site HTTP check failed"

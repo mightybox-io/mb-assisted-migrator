@@ -4,6 +4,7 @@ umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/util.sh"
+source "$ROOT_DIR/lib/remote-answer.sh"
 set_log_context archive-relay setup
 
 usage() {
@@ -128,21 +129,21 @@ trap cleanup_lock EXIT
 phase() { set_log_phase "$1"; write_lock "$1"; }
 
 phase preflight
-target_output="$(ssh "${dest_ssh[@]}" "$destination" bash -s -- "$target_root" < "$ROOT_DIR/lib/remote-target.sh" 2>/dev/null)" || die "Destination preflight failed"
+target_output="$(remote_answer "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$target_root")" < "$ROOT_DIR/lib/remote-target.sh")" || die "Destination preflight failed"
 value_for() { printf '%s\n' "$target_output" | awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); print; exit}'; }
 [[ "$(value_for wp_state)" == installed ]] || die "Destination WordPress is unavailable"
 [[ "$(value_for content_state)" == clean || ( "$replace_existing" == yes && "$(value_for content_state)" == modified ) ]] || die "Destination is not a fresh eligible WordPress site"
 available_kb="$(value_for available_kb)"; [[ "$available_kb" =~ ^[0-9]+$ ]] || die "Destination free space is unavailable"
 required_kb=$(( (expanded_bytes * 2 + 1023) / 1024 + 524288 ))
 [[ "$available_kb" -ge "$required_kb" ]] || die "Destination does not have the conservative transfer and rollback capacity"
-remote="$(ssh "${dest_ssh[@]}" "$destination" "umask 077; command -v rsync >/dev/null && command -v php >/dev/null && test -d '$target_root/wp-content' && mkdir -p \"\$HOME/.local/state/mb-migrator/archive-relay/$id/archive\" \"\$HOME/.local/state/mb-migrator/archive-relay/$id/runner\" && cd \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" && pwd -P")"
+remote="$(remote_answer "${dest_ssh[@]}" "$destination" "umask 077; command -v rsync >/dev/null && command -v php >/dev/null && test -d '$target_root/wp-content' && mkdir -p \"\$HOME/.local/state/mb-migrator/archive-relay/$id/archive\" \"\$HOME/.local/state/mb-migrator/archive-relay/$id/runner\" && cd \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" && pwd -P")"
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Destination returned an unsupported staging path"
 rollback_token="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM:-0}"
 rollback_dir="$remote/rollback-$rollback_token"
 dest_transport=ssh; for arg in "${dest_ssh[@]}"; do printf -v dest_transport '%s %q' "$dest_transport" "$arg"; done
 phase transfer
 rsync -az --checksum --partial --no-owner --no-group -e "$dest_transport" "$archive" "$destination:$remote/archive/backup.zip"
-remote_sha="$(ssh "${dest_ssh[@]}" "$destination" "if command -v sha256sum >/dev/null 2>&1; then sha256sum '$remote/archive/backup.zip'; else shasum -a 256 '$remote/archive/backup.zip'; fi" | awk '{print $1}')"
+remote_sha="$(remote_answer "${dest_ssh[@]}" "$destination" "if command -v sha256sum >/dev/null 2>&1; then sha256sum '$remote/archive/backup.zip'; else shasum -a 256 '$remote/archive/backup.zip'; fi" | awk '{print $1}')"
 [[ "$remote_sha" == "$expected_sha" ]] || die "Destination archive checksum verification failed"
 tar -czf "$work/runner.tar.gz" -C "$ROOT_DIR" bin lib providers VERSION
 quoted_runner="$(printf '%q' "$remote/runner")"

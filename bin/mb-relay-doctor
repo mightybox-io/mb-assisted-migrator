@@ -4,6 +4,7 @@ umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/util.sh"
+source "$ROOT_DIR/lib/remote-answer.sh"
 source "$ROOT_DIR/lib/provider-profile.sh"
 set_log_context relay-doctor preflight
 
@@ -138,14 +139,11 @@ source_errors="$(mktemp "${TMPDIR:-/tmp}/mb-relay-source-errors.XXXXXX")" || {
 }
 chmod 600 "$source_errors"
 trap 'rm -f "$source_errors"' EXIT
-if ! source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh" 2>"$source_errors")"; then
+if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh" 2>"$source_errors")"; then
   source_error="$(<"$source_errors")"
   rm -f "$source_errors"
   trap - EXIT
   case "$source_error" in
-    *"Permission denied"*|*"Could not resolve hostname"*|*"Connection timed out"*|*"Operation timed out"*|*"Connection refused"*|*"No route to host"*|*"Host key verification failed"*|*"REMOTE HOST IDENTIFICATION HAS CHANGED"*|*"Connection closed by"*|*"Connection reset by peer"*|*"kex_exchange_identification"*|*"Too many authentication failures"*)
-      emit_result blocked migration.source_ssh_unavailable "MightyBox could not authenticate to the source SSH account. Confirm the installed public key, SSH user, host, port, and account access."
-      ;;
     *"wp-content not found"*|*"wp-config.php is not readable"*)
       emit_result blocked migration.source_wordpress_root_invalid "The selected source root is not a readable WordPress installation. Confirm the provider's WordPress document root."
       ;;
@@ -161,6 +159,10 @@ if ! source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin
     *"source file size could not be measured"*)
       emit_result blocked migration.source_size_unavailable "MightyBox could not measure the source WordPress files. Confirm that the SSH user can read the complete WordPress root."
       ;;
+    # After the collector's own messages: a warning can carry the same words.
+    *"Permission denied"*|*"Could not resolve hostname"*|*"Connection timed out"*|*"Operation timed out"*|*"Connection refused"*|*"No route to host"*|*"Host key verification failed"*|*"REMOTE HOST IDENTIFICATION HAS CHANGED"*|*"Connection closed by"*|*"Connection reset by peer"*|*"kex_exchange_identification"*|*"Too many authentication failures"*)
+      emit_result blocked migration.source_ssh_unavailable "MightyBox could not authenticate to the source SSH account. Confirm the installed public key, SSH user, host, port, and account access."
+      ;;
     *)
       emit_result blocked migration.source_remote_command_failed "The source SSH endpoint could not run MightyBox's non-interactive WordPress probe. Confirm that this SSH account permits non-interactive bash commands, then retry or use Guided Migration."
       ;;
@@ -170,7 +172,7 @@ fi
 rm -f "$source_errors"
 trap - EXIT
 target_output=""
-if ! target_output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$target_root")" < "$ROOT_DIR/lib/remote-target.sh" 2>/dev/null)"; then
+if ! target_output="$(remote_answer "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$target_root")" < "$ROOT_DIR/lib/remote-target.sh")"; then
   emit_result blocked migration.destination_preflight_failed "Destination preflight failed. Check MightyBox SSH access, target root, tools, permissions, and capacity."
   exit 1
 fi
@@ -220,7 +222,7 @@ fi
 # A recoverable migration saves the destination before changing it. Refuse now, not after the copy.
 if [[ -n "$run_id" ]]; then
   snapshot="$(tar -czf - -C "$ROOT_DIR" lib/util.sh lib/wp-cli.sh lib/replacement.sh lib/replacement-files.php lib/remote-snapshot-check.sh |
-    ssh "${dest_ssh[@]}" "$destination" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -xzf - -C \"\$d\" && bash \"\$d/lib/remote-snapshot-check.sh\" '$target_root'" 2>/dev/null)" || snapshot=failed
+    remote_answer "${dest_ssh[@]}" "$destination" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -xzf - -C \"\$d\" && bash \"\$d/lib/remote-snapshot-check.sh\" '$target_root'")" || snapshot=failed
   case "$snapshot" in
     ready) ;;
     too_large) snapshot_code=migration.destination_snapshot_too_large; snapshot_message="This site already has more than 1 GB of content, so MightyBox cannot keep a full copy to go back to. Use a new site or Guided Migration." ;;

@@ -78,7 +78,10 @@ case "$*" in
     [[ "${RELAY_CUT:-}" != failed ]] || exit 1
     cp "$2" "$RELAY_TEST_ROOT/database" ;;
   *'search-replace '*' --recurse-objects'*'--format=count'*) if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
-  *'search-replace '*|*'cache flush'*) exit 0 ;;
+  *'search-replace '*) exit 0 ;;
+  *'cache flush'*)
+    : > "$RELAY_TEST_ROOT/cache-flushed"
+    [[ ! -e "$RELAY_TEST_ROOT/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php" ]] || : > "$RELAY_TEST_ROOT/flushed-while-held" ;;
   *'db export '*)
     [[ "${RELAY_FAIL_DATABASE:-0}" != 1 ]] || exit 77
     while [[ "$1" != export ]]; do shift; done
@@ -109,12 +112,15 @@ case "$host" in source@test|dest@test) ;; *) exit 91 ;; esac
 export RELAY_TEST_INSIDE_SSH=1
 export RELAY_TEST_HOST="$host"
 export HOME="$RELAY_TEST_ROOT/home"
-# A destination without flock.
-[[ "${RELAY_NO_FLOCK:-0}" != 1 || "$host" != dest@test ]] || export BASH_ENV="$RELAY_TEST_ROOT/no-flock.sh"
+# The SSH client's own failures stay on local stderr.
+case "${RELAY_SOURCE_FAILURE:-}" in
+  auth) [[ "$host" != source@test ]] || { printf 'Permission denied (publickey). diagnostic-secret\n' >&2; exit 255; } ;;
+  transport) [[ "$host" != source@test ]] || { printf 'kex_exchange_identification: Connection closed by remote host diagnostic-secret\n' >&2; exit 255; } ;;
+esac
+source "$GATEWAY_LIB"
+gateway "$*"
 if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
   case "$RELAY_SOURCE_FAILURE" in
-    auth) printf 'Permission denied (publickey). diagnostic-secret\n' >&2 ;;
-    transport) printf 'kex_exchange_identification: Connection closed by remote host diagnostic-secret\n' >&2 ;;
     root) printf '[source-collector:error] wp-content not found: diagnostic-secret\n' >&2 ;;
     multisite) printf '[source-collector:error] WordPress Multisite is not supported diagnostic-secret\n' >&2 ;;
     database) printf '[source-collector:error] no usable WP-CLI or native database export path was found diagnostic-secret\n' >&2 ;;
@@ -142,6 +148,11 @@ if [[ "$*" == 'bash -lc '* ]]; then
     finished) bash -c "$3" > /dev/null 2>&1; exit 255 ;;
   esac
   exec bash -c "$3"
+fi
+if [[ -n "${RELAY_CUT_ANSWER:-}" && "$*" == *"$RELAY_CUT_ANSWER"* ]]; then
+  # The connection closes before the last line of the answer arrives.
+  bash -c "$*" | sed '$d'
+  exit
 fi
 exec bash -c "$*"
 SSH
@@ -173,6 +184,16 @@ if [[ "$*" == *'page_id='* ]]; then printf '%s' "${RELAY_PAGE_STATUS:-200}"; els
 CURL
 chmod +x "$T/bin/"*
 export RELAY_REAL_RSYNC="$REAL_RSYNC"
+export GATEWAY_LIB="$ROOT_DIR/tests/fixtures/gateway.sh"
+export GATEWAY_WARNING='df: Warning: cannot read table of mounted file systems'
+export GATEWAY_HOST_ENV="$T/host-env.sh"
+cat > "$GATEWAY_HOST_ENV" <<'HOSTENV'
+[[ $- != *s* ]] || printf '%s\n' "$GATEWAY_WARNING" >&2
+# A nearly full destination.
+[[ -z "${RELAY_FREE_KB:-}" ]] || df() { printf 'Filesystem 1024-blocks Used Available\nfake 1 1 %s\n' "$RELAY_FREE_KB"; }
+# A destination without flock.
+[[ "${RELAY_NO_FLOCK:-0}" != 1 || "${RELAY_TEST_HOST:-}" != dest@test ]] || command() { [[ "${2:-}" != flock ]] && builtin command "$@"; }
+HOSTENV
 export PATH="$T/bin:$PATH"
 if grep -Fq '< <(' "$ROOT_DIR/lib/remote-verification.sh"; then
   echo 'Remote verification must not require /dev/fd process substitution' >&2; exit 1
@@ -259,7 +280,11 @@ if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 || "$profile" == xc
   test -f "$T/source/wp-content/mu-plugins/new-custom.php"
   rm "$T/source/wp-content/mu-plugins/new-custom.php"
 fi
-run_relay > "$T/first.log"
+run_relay > "$T/first.log" 2> "$T/first-errors.log"
+if grep -q 'df: Warning' "$T/state"/*/package/database-package/site.sql; then
+  echo 'A source warning reached the database export' >&2; exit 1
+fi
+gzip -t "$T/state"/*/root.tar.gz
 [[ "$(cat "$T/target/wp-content/uploads/test.txt")" == first ]]
 test ! -e "$T/state"/*/package/htdocs/wp-content/mu-plugins/$known_dir
 grep -q "^profile_id=$profile$" "$T/state"/*/package/mb-migrator-normalization-v1
@@ -451,7 +476,7 @@ verify_cut() {
     --target-root="$T/target" --run-id="$run" --expected-url="$first_url" --expected-safety=enabled \
     --source-identity="$T/source-key" --destination-identity="$T/destination-key" \
     --source-known-hosts="$T/source-known-hosts" --destination-known-hosts="$T/destination-known-hosts" \
-    --normalization-profile="$profile" --json
+    --normalization-profile="$profile" --json "$@"
 }
 recover_cut() {
   "$ROOT_DIR/bin/mb-migrator" relay-recover --destination=dest@test --target-root="$T/target" \
@@ -482,10 +507,20 @@ cut_relay killed
 test ! -e "$state_root/current-rollback"
 if verify_cut > "$T/killed-verify.json" 2>&1; then echo 'An unfinished import verified' >&2; exit 1; fi
 grep -q '"rollback":false' "$T/killed-verify.json"
+rm -f "$T/cache-flushed" "$T/flushed-while-held"
 recover_cut > "$T/killed-recover.json"
+# The restored database is behind a persistent object cache that still holds the
+# import's values, which no request may see once the site is released.
+test -e "$T/flushed-while-held"
 grep -q '"verification_basis":"pre_replacement_snapshot"' "$T/killed-recover.json"
 assert_original_site
+# The released site takes traffic; a repeated recovery still succeeds and keeps what changed.
+printf 'fresh database\nand a visit\n' > "$T/database"
+rm -f "$T/cache-flushed"
 recover_cut > "$T/recover-again.json"
+grep -q '"status":"rolled_back"' "$T/recover-again.json"
+test -e "$T/cache-flushed"
+grep -q 'and a visit' "$T/database"
 
 # The importer reports a failure: the same refusal and the same way back.
 cut_relay failed
@@ -526,7 +561,6 @@ grep -q '"status":"rolled_back"' "$T/first-recover.json"
 assert_original_site
 
 # No flock: the restore stops before the destination is bound or changed.
-printf 'command() { [[ "${2:-}" != flock ]] && builtin command "$@"; }\n' > "$T/no-flock.sh"
 fresh_destination
 rm -f "$state_root/pending-rollback"
 if RELAY_NO_FLOCK=1 run_relay --db-import=yes --safety=enable --run-id="$run" > "$T/no-flock.log" 2>&1; then
@@ -580,5 +614,35 @@ rm "$T/target/wp-content/themes/original/large.bin"
 mkdir -p "$T/target/wp-content/mu-plugins"
 printf leftover > "$T/target/wp-content/mu-plugins/mb-migrator-safety.php"
 assert_blocked migration.destination_safety_hold_present
+rm "$T/target/wp-content/mu-plugins/mb-migrator-safety.php"
+RELAY_FREE_KB=1000000 assert_blocked migration.destination_snapshot_space
+grep -q 'less than 2.5 GB' "$T/doctor-blocked.json"
+
+# An answer that never arrives whole is not an answer, and the cause is kept.
+RELAY_CUT_ANSWER=remote-snapshot-check assert_blocked migration.destination_preflight_failed
+grep -q 'ended without its answer' "$T/doctor-blocked.log"
+grep -q "$GATEWAY_WARNING" "$T/doctor-blocked.log"
+mv "$T/target/wp-content" "$T/target/wp-content.away"
+assert_blocked migration.destination_preflight_failed
+grep -q 'target wp-content does not exist' "$T/doctor-blocked.log"
+mv "$T/target/wp-content.away" "$T/target/wp-content"
+
+# A replacement is verified against its complete snapshot, and the receipt stays clean.
+fresh_destination
+rm -f "$state_root/current-rollback" "$state_root/pending-rollback"
+run_relay --replace-existing --db-import=yes --safety=enable --run-id="$run" > "$T/replacement.log" 2>&1
+verify_cut --replace-existing > "$T/replacement.json"
+php -r 'json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);' "$T/replacement.json"
+grep -q '"status":"verified"' "$T/replacement.json"
+
+# Unmarked text that runs into an answer line leaves no answer at all.
+(
+  # shellcheck source=lib/remote-answer.sh
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() { printf 'a warning without a newline: mb-answer:ready\nmb-answer:mb-status=0\n'; }
+  if remote_answer host true > "$T/mangled.log" 2>&1; then
+    echo 'A mangled answer was accepted' >&2; exit 1
+  fi
+)
 
 printf 'relay smoke test passed\n'

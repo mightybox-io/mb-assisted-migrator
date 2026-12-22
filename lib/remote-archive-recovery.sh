@@ -39,6 +39,16 @@ source "$ROOT_DIR/lib/util.sh"
 source "$ROOT_DIR/lib/wp-cli.sh"
 # shellcheck source=lib/replacement.sh
 source "$ROOT_DIR/lib/replacement.sh"
+# A persistent object cache (WP Cloud runs Memcached) still holds the import's
+# options after the database is restored. Flush it while the HTTP hold is on, or
+# a request could read them and write them back. The retained helpers verify just
+# before they release the hold, so flush there; runs of older engines get it too.
+flush_cache() { wp_in_root "$target" --skip-plugins --skip-themes cache flush >/dev/null; }
+eval "retained_$(declare -f replacement_verify_recovered)"
+replacement_verify_recovered() {
+  retained_replacement_verify_recovered "$@"
+  flush_cache
+}
 if [[ "$outcome" == unchanged ]]; then
   # No snapshot, no change: release only MightyBox's own unmodified hold files.
   mu="$target/wp-content/mu-plugins"
@@ -51,15 +61,20 @@ if [[ "$outcome" == unchanged ]]; then
     fi
   done
 elif [[ -e "$saved/restored" ]]; then
-  replacement_validate_snapshot "$saved" >/dev/null
-  replacement_verify_recovered "$target" "$saved" >/dev/null
-  # A worker can stop between marking the verified restore and releasing its
-  # HTTP hold. Complete only that release; never import the database again.
+  # The restore was verified before it was marked; never import the database
+  # again. A worker can stop between that mark and releasing the HTTP hold:
+  # check once more, then release. Without the hold the site is live and has
+  # moved on, so a repeated recovery must not compare it with the snapshot.
   hold="$target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
   if [[ -e "$hold" || -L "$hold" ]]; then
     [[ ! -L "$target/wp-content/mu-plugins" && ! -L "$hold" ]] || exit 1
     cmp -s "$ROOT_DIR/lib/replacement-hold.php" "$hold" || exit 1
+    replacement_validate_snapshot "$saved" >/dev/null
+    replacement_verify_recovered "$target" "$saved" >/dev/null
     rm -f "$hold"
+  else
+    # Released before, possibly by an engine that did not flush.
+    flush_cache
   fi
 else
   replacement_rollback "$target" "$saved" >/dev/null

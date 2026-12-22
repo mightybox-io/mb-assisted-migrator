@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/util.sh"
+source "$ROOT_DIR/lib/remote-answer.sh"
 source "$ROOT_DIR/lib/provider-profile.sh"
 set_log_context relay setup
 usage() {
@@ -73,6 +74,9 @@ for path in "$source_identity" "$destination_identity" "$source_known_hosts" "$d
   [[ -z "$path" || ( -f "$path" && ! -L "$path" ) ]] || die "A required SSH identity or known-hosts file is unavailable"
 done
 need_cmd ssh; need_cmd rsync; need_cmd tar
+# A failed source stream holds the collector's messages after its data when the
+# source gateway merges stderr into stdout.
+stream_failed() { grep -a '^\[source-collector:' "$1" >&2 || true; die "$2"; }
 value_for() { printf '%s\n' "$1" | awk -F= -v key="$2" '$1 == key {sub(/^[^=]*=/, ""); print; exit}'; }
 source_ssh=(-p "$source_port" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
 dest_ssh=(-p "$destination_port" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
@@ -142,7 +146,7 @@ relay_phase() {
 log "Private relay cache: $work"
 relay_phase preflight
 mapfile -t normalization_args < <(normalization_profile_remote_args "$normalization_profile")
-source_preflight_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh")"
+source_preflight_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh")"
 printf '%s\n' "$source_preflight_output"
 source_table_prefix="$(value_for "$source_preflight_output" table_prefix)"
 [[ "$source_table_prefix" =~ ^[A-Za-z0-9_]{1,40}$ ]] || die "Source database prefix is unavailable; rerun compatibility"
@@ -169,7 +173,7 @@ fi
 if [[ "$replace_existing" == yes || -n "$run_id" ]]; then
   [[ "$run_id" =~ ^[a-f0-9-]{36}$ ]] || die "A recoverable migration requires a migration run UUID"
 fi
-remote="$(ssh "${dest_ssh[@]}" "$destination" "umask 077; mkdir -p \"\$HOME/.local/state/mb-migrator/relay/$id\" && cd \"\$HOME/.local/state/mb-migrator/relay/$id\" && pwd -P")"
+remote="$(remote_answer "${dest_ssh[@]}" "$destination" "umask 077; mkdir -p \"\$HOME/.local/state/mb-migrator/relay/$id\" && cd \"\$HOME/.local/state/mb-migrator/relay/$id\" && pwd -P")"
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Destination returned an unsupported staging path"
 ssh "${dest_ssh[@]}" "$destination" "command -v rsync >/dev/null && test -d '$target_root/wp-content' && mkdir -p '$remote/package' '$remote/runner'"
 rollback_token="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM:-0}"
@@ -187,13 +191,13 @@ rsync -az --checksum --safe-links --partial --no-perms --no-owner --no-group -e 
   "${profile_excludes[@]}" --exclude='/uploads/xspeed/hits.log' \
   --include='/plugins/***' --include='/themes/***' --include='/uploads/***' --include='/mu-plugins/***' --exclude='*' \
   "$source_host:$source_root/wp-content/" "$work/package/htdocs/wp-content/"
-ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command archive-root "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz"
+ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command archive-root "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/root.tar.gz" || stream_failed "$work/root.tar.gz" "Source file collection failed"
 tar -xzf "$work/root.tar.gz" -C "$work/package/htdocs"
 relay_phase database
-ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command export-db "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp"
+ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command export-db "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp" || stream_failed "$work/package/database-package/site.sql.tmp" "Source database export failed"
 [[ -s "$work/package/database-package/site.sql.tmp" ]] || die "Empty database export"
 mv "$work/package/database-package/site.sql.tmp" "$work/package/database-package/site.sql"
-source_url="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command get-url "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"
+source_url="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command get-url "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"
 [[ "$source_url" =~ ^https?://[^[:space:]]+$ ]] || die "Source URL unavailable; export a portable package instead"
 printf 'format=mb-wordpress-package-v1\nsource_url=%s\nsource_table_prefix=%s\ncreated_utc=%s\n' "$source_url" "$source_table_prefix" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/package/mb-wordpress-package-manifest"
 relay_phase transfer

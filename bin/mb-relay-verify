@@ -4,6 +4,7 @@ umask 077
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/lib/util.sh"
+source "$ROOT_DIR/lib/remote-answer.sh"
 source "$ROOT_DIR/lib/provider-profile.sh"
 set_log_context relay-verify verify
 
@@ -98,9 +99,9 @@ dest_ssh=(-p "$destination_port" -o BatchMode=yes -o ConnectTimeout=20 -o Server
 
 if command -v sha256sum >/dev/null 2>&1; then hash=(sha256sum); else hash=(shasum -a 256); fi
 relay_id="$(printf '%s' "$source_host|$source_port|$source_root|$destination|$destination_port|$target_root" | "${hash[@]}" | cut -c1-20)"
-remote="$(ssh "${dest_ssh[@]}" "$destination" "cd \"\$HOME/.local/state/mb-migrator/relay/$relay_id\" 2>/dev/null && pwd -P")" || remote=""
+remote="$(remote_answer "${dest_ssh[@]}" "$destination" "cd \"\$HOME/.local/state/mb-migrator/relay/$relay_id\" 2>/dev/null && pwd -P")" || remote=""
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Retained relay state is unavailable"
-normalization_report="$(ssh "${dest_ssh[@]}" "$destination" "cat '$remote/package/mb-migrator-normalization-v1' 2>/dev/null" || true)"
+normalization_report="$(remote_answer "${dest_ssh[@]}" "$destination" "[ ! -e '$remote/package/mb-migrator-normalization-v1' ] || cat '$remote/package/mb-migrator-normalization-v1'")" || die "Normalization report could not be read"
 normalization_unknown_count=0
 normalization_rule_ids=()
 if [[ -n "$normalization_report" ]]; then
@@ -124,24 +125,24 @@ if [[ ( "$normalization_profile" == kinsta-v1 || "$normalization_profile" == roc
   [[ "$normalization_unknown_count" == 0 ]] || die "Provider normalization contains unreviewed components"
   while IFS='|' read -r rule_id relative_path; do
     [[ -n "$rule_id" ]] || continue
-    ssh "${dest_ssh[@]}" "$destination" "test ! -e '$target_root/wp-content/$relative_path' && test ! -L '$target_root/wp-content/$relative_path'" \
+    ssh "${dest_ssh[@]}" "$destination" "test ! -e '$target_root/wp-content/$relative_path' && test ! -L '$target_root/wp-content/$relative_path'" >&2 < /dev/null \
       || die "Provider platform component remains on the destination"
   done < <(normalization_profile_rules "$normalization_profile")
 fi
-rollback_dir="$(ssh "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
+rollback_dir="$(remote_answer "${dest_ssh[@]}" "$destination" "cat '$remote/current-rollback' 2>/dev/null")" || rollback_dir=""
 case "$rollback_dir" in "$remote"/rollback-[A-Za-z0-9._-]*) ;; *) rollback_dir="" ;; esac
 
 if [[ "$replace_existing" == yes ]]; then
   helper_sha="$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | "${hash[@]}" | awk '{print $1}')"
-  ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$remote" "$target_root" "$rollback_dir" "$run_id" "$helper_sha")" < "$ROOT_DIR/lib/remote-relay-snapshot.sh" || die "Complete replacement snapshot could not be verified"
+  ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command "$remote" "$target_root" "$rollback_dir" "$run_id" "$helper_sha")" < "$ROOT_DIR/lib/remote-relay-snapshot.sh" >&2 || die "Complete replacement snapshot could not be verified"
 fi
 
-source_output="$(ssh "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command source "$source_root" "" ignored "" "" "")" < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Source verification failed"
+source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command source "$source_root" "" ignored "" "" "")" < "$ROOT_DIR/lib/remote-verification.sh")" || die "Source verification failed"
 source_url="$(value_for "$source_output" home)"
 [[ "$source_url" =~ ^https?://[^[:space:]]+$ ]] || die "Source verification returned an invalid URL"
 safety_sha256="$("${hash[@]}" "$ROOT_DIR/lib/migration-safety.php" | awk '{print $1}')"
-destination_output="$(ssh "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command destination "$target_root" "$expected_url" "$expected_safety" "$rollback_dir" "$source_url" "$safety_sha256" "$replace_existing")" \
-  < "$ROOT_DIR/lib/remote-verification.sh" 2>/dev/null)" || die "Destination verification failed"
+destination_output="$(remote_answer "${dest_ssh[@]}" "$destination" "$(remote_bash_stdin_command destination "$target_root" "$expected_url" "$expected_safety" "$rollback_dir" "$source_url" "$safety_sha256" "$replace_existing")" \
+  < "$ROOT_DIR/lib/remote-verification.sh")" || die "Destination verification failed"
 
 source_permalink_mode="$(value_for "$source_output" permalink_mode)"
 destination_permalink_mode="$(value_for "$destination_output" permalink_mode)"
