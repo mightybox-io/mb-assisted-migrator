@@ -78,7 +78,8 @@ case "$*" in
     [[ "${RELAY_CUT:-}" != failed ]] || exit 1
     cp "$2" "$RELAY_TEST_ROOT/database" ;;
   *'search-replace '*' --recurse-objects'*'--format=count'*) if [[ "${RELAY_CONTENT_URLS:-0}" == 1 ]]; then echo 1; elif [[ "${RELAY_IDENTITY_URLS:-0}" == 1 && "$*" != *'--skip-tables=wp_users,wp_usermeta'* ]]; then echo 2; else echo 0; fi ;;
-  *'search-replace '*|*'cache flush'*) exit 0 ;;
+  *'search-replace '*) exit 0 ;;
+  *'cache flush'*) : > "$RELAY_TEST_ROOT/cache-flushed" ;;
   *'db export '*)
     [[ "${RELAY_FAIL_DATABASE:-0}" != 1 ]] || exit 77
     while [[ "$1" != export ]]; do shift; done
@@ -186,6 +187,8 @@ export GATEWAY_WARNING='df: Warning: cannot read table of mounted file systems'
 export GATEWAY_HOST_ENV="$T/host-env.sh"
 cat > "$GATEWAY_HOST_ENV" <<'HOSTENV'
 [[ $- != *s* ]] || printf '%s\n' "$GATEWAY_WARNING" >&2
+# A nearly full destination.
+[[ -z "${RELAY_FREE_KB:-}" ]] || df() { printf 'Filesystem 1024-blocks Used Available\nfake 1 1 %s\n' "$RELAY_FREE_KB"; }
 # A destination without flock.
 [[ "${RELAY_NO_FLOCK:-0}" != 1 || "${RELAY_TEST_HOST:-}" != dest@test ]] || command() { [[ "${2:-}" != flock ]] && builtin command "$@"; }
 HOSTENV
@@ -502,7 +505,10 @@ cut_relay killed
 test ! -e "$state_root/current-rollback"
 if verify_cut > "$T/killed-verify.json" 2>&1; then echo 'An unfinished import verified' >&2; exit 1; fi
 grep -q '"rollback":false' "$T/killed-verify.json"
+rm -f "$T/cache-flushed"
 recover_cut > "$T/killed-recover.json"
+# The restored database is behind a persistent object cache that still holds the import's values.
+test -e "$T/cache-flushed"
 grep -q '"verification_basis":"pre_replacement_snapshot"' "$T/killed-recover.json"
 assert_original_site
 recover_cut > "$T/recover-again.json"
@@ -600,6 +606,8 @@ mkdir -p "$T/target/wp-content/mu-plugins"
 printf leftover > "$T/target/wp-content/mu-plugins/mb-migrator-safety.php"
 assert_blocked migration.destination_safety_hold_present
 rm "$T/target/wp-content/mu-plugins/mb-migrator-safety.php"
+RELAY_FREE_KB=1000000 assert_blocked migration.destination_snapshot_space
+grep -q 'less than 2.5 GB' "$T/doctor-blocked.json"
 
 # An answer that never arrives whole is not an answer, and the cause is kept.
 RELAY_CUT_ANSWER=remote-snapshot-check assert_blocked migration.destination_preflight_failed

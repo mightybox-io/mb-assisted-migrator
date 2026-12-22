@@ -64,6 +64,10 @@ elif [[ -e "$saved/restored" ]]; then
 else
   replacement_rollback "$target" "$saved" >/dev/null
 fi
+# The database changed underneath any persistent object cache (WP Cloud runs
+# Memcached), which would keep serving the import's options. Done here, not in
+# the retained helpers, so a run started by an older engine gets it too.
+wp_in_root "$target" --skip-plugins --skip-themes cache flush >/dev/null
 [[ ! -e "$target/wp-content/mu-plugins/mb-migrator-replacement-hold.php" && ! -L "$target/wp-content/mu-plugins/mb-migrator-replacement-hold.php" ]]
 [[ ! -e "$target/wp-content/mu-plugins/mb-migrator-safety.php" && ! -L "$target/wp-content/mu-plugins/mb-migrator-safety.php" ]]
 wp_in_root "$target" --skip-plugins --skip-themes core is-installed >/dev/null
