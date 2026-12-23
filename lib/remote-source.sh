@@ -344,8 +344,10 @@ case "$command_name" in
     printf 'files_kb=%s\n' "$files_kb"
     content_size
     database_size="$(database_bytes 2>/dev/null)" || database_size=""
-    [[ "$database_size" =~ ^[0-9]+$ ]] || database_size=0
-    printf 'database_kb=%s\n' "$(((database_size + 1023) / 1024))"
+    # An unread size stays empty, so the compatibility check refuses rather than guesses.
+    database_kb=""
+    [[ ! "$database_size" =~ ^[0-9]+$ ]] || database_kb=$(((database_size + 1023) / 1024))
+    printf 'database_kb=%s\n' "$database_kb"
     printf 'php_cli=%s\n' "$(command -v php 2>/dev/null || printf unavailable)"
     permalink_mode=unknown
     if command -v wp >/dev/null 2>&1 && permalink_structure="$(source_wp --skip-plugins --skip-themes option get permalink_structure 2>/dev/null)"; then

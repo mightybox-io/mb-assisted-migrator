@@ -227,7 +227,7 @@ if [[ "$source_wp" == unavailable || "$source_php" == unavailable ]]; then
   exit 1
 fi
 if [[ ! "$content_files" =~ ^[0-9]+$ || ! "$content_kb" =~ ^[0-9]+$ || ! "$database_kb" =~ ^[0-9]+$ ]]; then
-  emit_result blocked migration.source_size_unavailable "MightyBox could not measure the source WordPress files. Confirm that the SSH user can read the complete WordPress root."
+  emit_result blocked migration.source_size_unavailable "MightyBox could not measure the source WordPress files and database. Confirm that the SSH user can read the complete WordPress root and the database."
   exit 1
 fi
 gb() { awk -v kb="$1" 'BEGIN { printf "%.1f", kb / 1048576 }'; }

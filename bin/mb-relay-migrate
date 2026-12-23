@@ -161,7 +161,8 @@ content_kb="$(value_for "$source_preflight_output" content_kb)"
 database_kb="$(value_for "$source_preflight_output" database_kb)"
 if [[ "$content_kb" =~ ^[0-9]+$ && "$database_kb" =~ ^[0-9]+$ ]]; then
   free_kb="$(df -Pk "$work" | awk 'NR == 2 {print $4}')"
-  cached_kb="$(du -sk "$work" | awk 'NR == 1 {print $1}')"
+  # Staged files are reused by a catch-up; the old database dump stays until the new one is complete.
+  cached_kb="$(du -sk "$work/package/htdocs" | awk 'NR == 1 {print $1}')"
   [[ "$free_kb" =~ ^[0-9]+$ && "$cached_kb" =~ ^[0-9]+$ && $((free_kb + cached_kb)) -gt $((content_kb + database_kb * 2 + 1048576)) ]] || \
     die "The migration worker does not have enough free disk space for this site"
 fi

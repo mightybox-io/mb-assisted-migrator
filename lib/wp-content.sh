@@ -102,12 +102,12 @@ merge_wp_content_subdir() {
 
   local item name dest_item item_list file_list protected excluded
   local -a backup_args
-  item_list="$dest/.mb-migrator-items.$$"
+  # Outside the document root: a list left by a stopped copy must not become a site file.
+  item_list="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-items.XXXXXX")"
   find "$src" -mindepth 1 -maxdepth 1 -print > "$item_list"
   # Loose files are copied together afterwards: uploads without month folders
   # hold one per media file, and an rsync for each took many minutes.
-  file_list="$dest/.mb-migrator-files.$$"
-  : > "$file_list"
+  file_list="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-files.XXXXXX")"
 
   while IFS= read -r item; do
     name="${item##*/}"
