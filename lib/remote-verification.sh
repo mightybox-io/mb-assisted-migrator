@@ -65,43 +65,70 @@ permalink_mode=plain
 permalink_sha256="$(printf '%s' "$permalink_structure" | hash_stream)"
 [[ "$home" =~ ^https?://[^[:space:]]+$ && "$siteurl" =~ ^https?://[^[:space:]]+$ ]] || fail "WordPress URLs are invalid"
 
-content_json="$(wp_site post list \
-  --post_type=post,page \
-  --post_status=any \
-  --fields=ID,post_type,post_status,post_name,post_title,post_content,post_excerpt,post_parent,menu_order \
-  --orderby=ID --order=ASC --format=json 2>/dev/null)" || fail "content inventory is unavailable"
-content_count="$(wp_site post list --post_type=post,page --post_status=any --format=count 2>/dev/null)" || fail "content count is unavailable"
-[[ "$content_count" =~ ^[0-9]+$ ]] || fail "content count is invalid"
-content_digest="$(printf '%s' "$content_json" | php -r '
-  $rows = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
-  $urls = array_values(array_filter(array_map(static fn ($url) => rtrim($url, "/"), array_slice($argv, 1))));
-  $normalize = static function ($value) use (&$normalize, $urls) {
-      if (is_array($value)) {
-          foreach ($value as $key => $member) { $value[$key] = $normalize($member); }
-          return $value;
-      }
-      return is_string($value) ? str_replace($urls, "__MB_SITE_URL__", $value) : $value;
-  };
-  echo hash("sha256", json_encode($normalize($rows), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-' "$home" "$siteurl")"
-[[ "$content_digest" =~ ^[a-f0-9]{64}$ ]] || fail "content digest is invalid"
+# The digest of every post and page, read 200 rows at a time: listing them all at
+# once held the whole site's content in memory several times over.
+# ID order, and the same post statuses as `wp post list --post_status=any`.
+content="$(wp_site eval '
+  global $wpdb;
+  $urls = array_values(array_filter(array(rtrim((string) get_option("home"), "/"), rtrim((string) get_option("siteurl"), "/"))));
+  $hidden = array_values(get_post_stati(array("exclude_from_search" => true)));
+  $sql = "SELECT ID, post_type, post_status, post_name, post_title, post_content, post_excerpt, post_parent, menu_order FROM {$wpdb->posts} WHERE post_type IN (%s, %s)"
+    . ($hidden ? " AND post_status NOT IN (" . implode(", ", array_fill(0, count($hidden), "%s")) . ")" : "")
+    . " AND ID > %d ORDER BY ID LIMIT 200";
+  $digest = hash_init("sha256");
+  hash_update($digest, "[");
+  $count = 0;
+  $last = 0;
+  do {
+    $rows = $wpdb->get_results($wpdb->prepare($sql, array_merge(array("post", "page"), $hidden, array($last))), ARRAY_A);
+    if ($wpdb->last_error !== "" || !is_array($rows)) { exit(1); }
+    foreach ($rows as $row) {
+      foreach (array("ID", "post_parent", "menu_order") as $key) { $row[$key] = (int) $row[$key]; }
+      $last = $row["ID"];
+      foreach ($row as $key => $value) { if (is_string($value)) { $row[$key] = str_replace($urls, "__MB_SITE_URL__", $value); } }
+      $json = json_encode($row, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+      if ($json === false) { exit(1); }
+      hash_update($digest, ($count++ ? "," : "") . $json);
+    }
+    $wpdb->flush();
+  } while (count($rows) === 200);
+  hash_update($digest, "]");
+  echo "\nmb-content ", $count, " ", hash_final($digest), "\n";
+' 2>/dev/null)" || fail "content inventory is unavailable"
+[[ "$content" =~ mb-content\ ([0-9]+)\ ([a-f0-9]{64}) ]] || fail "content digest is invalid"
+content_count="${BASH_REMATCH[1]}"
+content_digest="${BASH_REMATCH[2]}"
 
 # xSpeed regenerates this exact request log on normal page views. It is not
 # uploaded media. Keep this exclusion identical to SSH collection below.
 uploads="$root/wp-content/uploads"
-media_count=0
-if [[ -d "$uploads" ]]; then
-  media_count="$(find "$uploads" -type f ! -path "$uploads/xspeed/hits.log" -print0 | awk 'BEGIN { RS="\0" } NF { count++ } END { print count + 0 }')"
-fi
-media_digest="$({
+# One process hashes the whole sorted list: a process per file outlasted the
+# verification limit at 30,000 files. The digest is the one that way produced
+# (sha256sum marks a name with a backslash or newline by a leading backslash).
+# A file that cannot be read, vanished or is no longer a regular file fails.
+media="$({
   if [[ -d "$uploads" ]]; then
-    find "$uploads" -type f ! -path "$uploads/xspeed/hits.log" -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' file; do
-        relative="${file#"$uploads"/}"
-        printf '%s\0%s\0' "$relative" "$(hash_file "$file")"
-      done
+    find "$uploads" -type f ! -path "$uploads/xspeed/hits.log" -print0 | LC_ALL=C sort -z
   fi
-} | hash_stream)"
-[[ "$media_count" =~ ^[0-9]+$ && "$media_digest" =~ ^[a-f0-9]{64}$ ]] || fail "media inventory is invalid"
+} | php -n -d display_errors=stderr -r '
+  function refuse() { fwrite(STDERR, "A media file could not be read\n"); exit(1); }
+  set_error_handler("refuse");
+  $skip = strlen($argv[1]) + 1;
+  $digest = hash_init("sha256");
+  $count = 0;
+  while (($path = stream_get_line(STDIN, 65536, "\0")) !== false) {
+    if (!is_file($path) || is_link($path)) { refuse(); }
+    $hash = hash_file("sha256", $path);
+    if ($hash === false) { refuse(); }
+    $mark = strpbrk($path, "\\\n") === false ? "" : "\\";
+    hash_update($digest, substr($path, $skip) . "\0" . $mark . $hash . "\0");
+    $count++;
+  }
+  echo $count, " ", hash_final($digest);
+' "$uploads")" || fail "media inventory is unavailable"
+[[ "$media" =~ ^([0-9]+)\ ([a-f0-9]{64})$ ]] || fail "media inventory is invalid"
+media_count="${BASH_REMATCH[1]}"
+media_digest="${BASH_REMATCH[2]}"
 
 admin_count="$(wp_site user list --role=administrator --format=count 2>/dev/null)" || fail "administrator inventory is unavailable"
 [[ "$admin_count" =~ ^[0-9]+$ ]] || fail "administrator count is invalid"

@@ -46,6 +46,8 @@ case "$*" in
   *'option get home --quiet'*|*'option get siteurl --quiet'*) exit 64 ;;
   *'core is-installed --network'*) exit 1 ;;
   *'core is-installed'*) exit 0 ;;
+  *mb-content*) printf '\nmb-content 2 %064d\n' 0 ;;
+  *'db query SELECT COALESCE'*) echo "${RELAY_DATABASE_BYTES:-4096}" ;;
   *'eval '*) [[ "${RELAY_NO_PAGE:-0}" == 1 ]] || printf '%s' "${RELAY_PAGE_URL:-https://source.example.test/?page_id=1}" ;;
   *'post list '*--format=count*) [[ "${RELAY_TARGET_MODIFIED:-0}" == 1 ]] && echo 4 || echo 2 ;;
   *'post list '*--format=json*) printf '[{"ID":1,"post_type":"page","post_status":"publish","post_name":"evidence","post_title":"Evidence","post_content":"Marker","post_excerpt":"","post_parent":0,"menu_order":0}]\n' ;;
@@ -189,6 +191,12 @@ export GATEWAY_WARNING='df: Warning: cannot read table of mounted file systems'
 export GATEWAY_HOST_ENV="$T/host-env.sh"
 cat > "$GATEWAY_HOST_ENV" <<'HOSTENV'
 [[ $- != *s* ]] || printf '%s\n' "$GATEWAY_WARNING" >&2
+# A source that reports more than it holds, or lacks PHP.
+if [[ "${RELAY_TEST_HOST:-}" == source@test ]]; then
+  [[ -z "${RELAY_SOURCE_FILES:-}" ]] || wc() { printf '%s\n' "$RELAY_SOURCE_FILES"; }
+  [[ -z "${RELAY_SOURCE_KB:-}" ]] || du() { printf '%s\t%s\n' "$RELAY_SOURCE_KB" "${2:-.}"; }
+  [[ "${RELAY_NO_PHP:-0}" != 1 ]] || command() { [[ "${2:-}" != php ]] && builtin command "$@"; }
+fi
 # A nearly full destination.
 [[ -z "${RELAY_FREE_KB:-}" ]] || df() { printf 'Filesystem 1024-blocks Used Available\nfake 1 1 %s\n' "$RELAY_FREE_KB"; }
 # A destination without flock.
@@ -280,6 +288,18 @@ if [[ "$profile" == kinsta-v1 || "$profile" == rocket-net-v1 || "$profile" == xc
   test -f "$T/source/wp-content/mu-plugins/new-custom.php"
   rm "$T/source/wp-content/mu-plugins/new-custom.php"
 fi
+# A worker that cannot hold the staged copy stops before the destination changes.
+cat > "$T/bin/df" <<'DF'
+#!/usr/bin/env bash
+[[ -z "${RELAY_WORKER_FREE_KB:-}" ]] || { printf 'Filesystem 1024-blocks Used Available\nfake 1 1 %s\n' "$RELAY_WORKER_FREE_KB"; exit; }
+exec "$(command -p -v df)" "$@"
+DF
+chmod +x "$T/bin/df"
+if RELAY_WORKER_FREE_KB=1000 run_relay > "$T/full-worker.log" 2>&1; then
+  echo 'A full worker unexpectedly copied' >&2; exit 1
+fi
+grep -q 'does not have enough free disk space' "$T/full-worker.log"
+test ! -e "$T/target/wp-content/uploads/test.txt"
 run_relay > "$T/first.log" 2> "$T/first-errors.log"
 if grep -q 'df: Warning' "$T/state"/*/package/database-package/site.sql; then
   echo 'A source warning reached the database export' >&2; exit 1
@@ -605,6 +625,13 @@ rm "$T/target/wp-content/uploads/test.txt"  # A fresh site has no media.
 doctor_snapshot --run-id="$run" > "$T/doctor-ready.json"
 grep -q '"status":"ready"' "$T/doctor-ready.json"
 RELAY_NO_FLOCK=1 assert_blocked migration.destination_lock_unavailable
+# A source too large to finish is refused before anything is copied.
+RELAY_DATABASE_BYTES=2000000000 assert_blocked migration.source_too_large
+grep -q '1.9 GB of database' "$T/doctor-blocked.json"
+RELAY_SOURCE_FILES=200001 assert_blocked migration.source_too_large
+RELAY_SOURCE_KB=11000000 assert_blocked migration.source_too_large
+RELAY_DATABASE_BYTES=unreadable assert_blocked migration.source_size_unavailable
+RELAY_NO_PHP=1 assert_blocked migration.source_tools_unavailable
 php -r '$f=fopen($argv[1], "w"); ftruncate($f, 1073741824); fclose($f);' "$T/target/wp-content/themes/original/large.bin"
 assert_blocked migration.destination_snapshot_too_large
 grep -q 'more than 1 GB' "$T/doctor-blocked.json"

@@ -37,11 +37,13 @@ rollback_record_added() {
 rollback_record_path() {
   local dest="$1" relative="$2" parent remaining
   [[ ! -e "$dest" && ! -L "$dest" ]] || return 0
-  parent="$(dirname "$dest")"
+  # Parameter expansion, not dirname: this runs for every new file, and a
+  # process for each path level took many minutes on a large site.
+  parent="${dest%/*}"
   remaining="$relative"
   while [[ "$remaining" == */* ]]; do
     [[ ! -L "$parent" ]] || return 0
-    parent="$(dirname "$parent")"
+    parent="${parent%/*}"
     remaining="${remaining%/*}"
   done
   printf '%s\0' "$relative" >> "$ROLLBACK_DIR/added-files"
