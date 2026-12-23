@@ -46,6 +46,8 @@ case "$*" in
   *'option get home --quiet'*|*'option get siteurl --quiet'*) exit 64 ;;
   *'core is-installed --network'*) exit 1 ;;
   *'core is-installed'*) exit 0 ;;
+  *mb-content*) printf '\nmb-content 2 %064d\n' 0 ;;
+  *'db query SELECT COALESCE'*) echo "${RELAY_DATABASE_BYTES:-4096}" ;;
   *'eval '*) [[ "${RELAY_NO_PAGE:-0}" == 1 ]] || printf '%s' "${RELAY_PAGE_URL:-https://source.example.test/?page_id=1}" ;;
   *'post list '*--format=count*) [[ "${RELAY_TARGET_MODIFIED:-0}" == 1 ]] && echo 4 || echo 2 ;;
   *'post list '*--format=json*) printf '[{"ID":1,"post_type":"page","post_status":"publish","post_name":"evidence","post_title":"Evidence","post_content":"Marker","post_excerpt":"","post_parent":0,"menu_order":0}]\n' ;;
@@ -605,6 +607,9 @@ rm "$T/target/wp-content/uploads/test.txt"  # A fresh site has no media.
 doctor_snapshot --run-id="$run" > "$T/doctor-ready.json"
 grep -q '"status":"ready"' "$T/doctor-ready.json"
 RELAY_NO_FLOCK=1 assert_blocked migration.destination_lock_unavailable
+# A source too large to finish is refused before anything is copied.
+RELAY_DATABASE_BYTES=2000000000 assert_blocked migration.source_too_large
+grep -q '1.9 GB of database' "$T/doctor-blocked.json"
 php -r '$f=fopen($argv[1], "w"); ftruncate($f, 1073741824); fclose($f);' "$T/target/wp-content/themes/original/large.bin"
 assert_blocked migration.destination_snapshot_too_large
 grep -q 'more than 1 GB' "$T/doctor-blocked.json"

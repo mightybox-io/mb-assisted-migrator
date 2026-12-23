@@ -177,6 +177,12 @@ if ! target_output="$(remote_answer "${dest_ssh[@]}" "$destination" "$(remote_ba
   exit 1
 fi
 
+# The largest site this route is proven to finish within its time limits, with
+# room to spare: docs/internal/assisted-migration.md in MightyBox has the figures.
+max_content_files=200000
+max_content_kb=$((10 * 1048576))
+max_database_kb=$((1024 * 1024))
+
 value_for() { printf '%s\n' "$1" | awk -F= -v key="$2" '$1 == key {sub(/^[^=]*=/, ""); print; exit}'; }
 source_table_prefix="$(value_for "$source_output" table_prefix)"
 source_permalink_mode="$(value_for "$source_output" permalink_mode)"
@@ -186,6 +192,10 @@ source_rsync="$(value_for "$source_output" rsync)"
 source_files_kb="$(value_for "$source_output" files_kb)"
 normalization_rule_ids="$(value_for "$source_output" normalization_rule_ids)"
 normalization_unknown_count="$(value_for "$source_output" normalization_unknown_count)"
+content_files="$(value_for "$source_output" content_files)"
+content_kb="$(value_for "$source_output" content_kb)"
+database_kb="$(value_for "$source_output" database_kb)"
+source_php="$(value_for "$source_output" php_cli)"
 target_table_prefix="$(value_for "$target_output" table_prefix)"
 target_wp="$(value_for "$target_output" wp_state)"
 target_content="$(value_for "$target_output" content_state)"
@@ -211,6 +221,21 @@ if [[ "$target_content" != clean && ! ( "$replace_existing" == yes && "$target_c
   emit_result blocked migration.destination_not_fresh "The destination contains user content or media. Create a fresh Standard site and try again." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
   exit 1
 fi
+# Verification runs WP-CLI and PHP on the source too: refuse now, not after the copy.
+if [[ "$source_wp" == unavailable || "$source_php" == unavailable ]]; then
+  emit_result blocked migration.source_tools_unavailable "The source server needs WP-CLI and PHP, which MightyBox uses to prove that the copy matches. Ask the source host to enable them, or use Guided Migration." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
+  exit 1
+fi
+if [[ ! "$content_files" =~ ^[0-9]+$ || ! "$content_kb" =~ ^[0-9]+$ || ! "$database_kb" =~ ^[0-9]+$ ]]; then
+  emit_result blocked migration.source_size_unavailable "MightyBox could not measure the source WordPress files. Confirm that the SSH user can read the complete WordPress root."
+  exit 1
+fi
+gb() { awk -v kb="$1" 'BEGIN { printf "%.1f", kb / 1048576 }'; }
+if [[ "$content_files" -gt "$max_content_files" || "$content_kb" -gt "$max_content_kb" || "$database_kb" -gt "$max_database_kb" ]]; then
+  emit_result blocked migration.source_too_large "This site is too large for an SSH migration to finish: it has $content_files files and $(gb "$content_kb") GB in its plugins, themes and uploads, and $(gb "$database_kb") GB of database. The limits are $max_content_files files, $(gb "$max_content_kb") GB and $(gb "$max_database_kb") GB. Remove what you no longer need and check again, or use Guided Migration." "$source_wp" "$source_rsync" "$target_wp" "$available_kb" "$target_content" "$source_files_kb"
+  exit 1
+fi
+
 required_kb=$((source_files_kb * 2 + 524288))
 # Replacement retains up to 1 GiB of previous content/database plus restore headroom.
 if [[ "$replace_existing" == yes ]]; then required_kb=$((required_kb + 2621440)); fi

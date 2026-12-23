@@ -196,6 +196,41 @@ check_database_export() {
   esac
 }
 
+# The database's data size in bytes. Root SSH logins cannot use WP-CLI, so the
+# native client is the fallback; an unreadable size prints nothing.
+database_bytes() (
+  local client_bin cnf value=""
+  local sql="SELECT COALESCE(SUM(data_length), 0) FROM information_schema.tables WHERE table_schema = DATABASE()"
+  if command -v wp >/dev/null 2>&1 && value="$(source_wp --skip-plugins --skip-themes db query "$sql" --skip-column-names 2>/dev/null)" && [[ "$value" =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  if command -v mariadb >/dev/null 2>&1; then client_bin="$(command -v mariadb)"
+  elif command -v mysql >/dev/null 2>&1; then client_bin="$(command -v mysql)"
+  else return 0; fi
+  cnf="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
+  trap 'rm -f "$cnf"' EXIT
+  create_native_config "$cnf"
+  value="$("$client_bin" --defaults-extra-file="$cnf" --batch --skip-column-names "$NATIVE_DB_NAME" -e "$sql" 2>/dev/null)" || return 0
+  [[ ! "$value" =~ ^[0-9]+$ ]] || printf '%s\n' "$value"
+)
+
+# What the migration copies from wp-content, measured for the compatibility
+# check's size limits.
+content_size() {
+  local name dir files=0 kb=0 count size
+  for name in plugins themes uploads; do
+    dir="$source_root/wp-content/$name"
+    [[ -d "$dir" ]] || continue
+    count="$(find "$dir/." -type f 2>/dev/null | wc -l)" || true
+    size="$(du -sk "$dir/." 2>/dev/null | awk 'NR == 1 {print $1}')" || true
+    [[ "$size" =~ ^[0-9]+$ ]] || fail "source file size could not be measured"
+    files=$((files + count))
+    kb=$((kb + size))
+  done
+  printf 'content_files=%s\ncontent_kb=%s\n' "$files" "$kb"
+}
+
 normalization_scan() {
   local token rule_id relative_path item item_relative matched listing
   local -a known_paths=()
@@ -307,6 +342,11 @@ case "$command_name" in
     files_kb="$(du -sk "$source_root/." 2>/dev/null | awk 'NR == 1 {print $1}')"
     [[ "$files_kb" =~ ^[0-9]+$ ]] || fail "source file size could not be measured"
     printf 'files_kb=%s\n' "$files_kb"
+    content_size
+    database_size="$(database_bytes 2>/dev/null)" || database_size=""
+    [[ "$database_size" =~ ^[0-9]+$ ]] || database_size=0
+    printf 'database_kb=%s\n' "$(((database_size + 1023) / 1024))"
+    printf 'php_cli=%s\n' "$(command -v php 2>/dev/null || printf unavailable)"
     permalink_mode=unknown
     if command -v wp >/dev/null 2>&1 && permalink_structure="$(source_wp --skip-plugins --skip-themes option get permalink_structure 2>/dev/null)"; then
       permalink_mode=plain

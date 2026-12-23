@@ -59,6 +59,7 @@ smoke_suites=(
   tests/archive-file-policy-smoke.sh
   tests/archive-relay-smoke.sh
   tests/smoke.sh
+  tests/large-site-smoke.sh
   tests/live-smoke.sh
   tests/managed-shell-smoke.sh
   tests/native-db-smoke.sh

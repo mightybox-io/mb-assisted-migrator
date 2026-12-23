@@ -100,13 +100,17 @@ merge_wp_content_subdir() {
 
   mkdir -p "$dest"
 
-  local item name dest_item item_list protected excluded
+  local item name dest_item item_list file_list protected excluded
   local -a backup_args
   item_list="$dest/.mb-migrator-items.$$"
   find "$src" -mindepth 1 -maxdepth 1 -print > "$item_list"
+  # Loose files are copied together afterwards: uploads without month folders
+  # hold one per media file, and an rsync for each took many minutes.
+  file_list="$dest/.mb-migrator-files.$$"
+  : > "$file_list"
 
   while IFS= read -r item; do
-    name="$(basename "$item")"
+    name="${item##*/}"
     dest_item="$dest/$name"
 
     if [[ "$subdir" == "plugins" ]] && is_platform_plugin_excluded "$name"; then
@@ -126,6 +130,13 @@ merge_wp_content_subdir() {
       continue
     fi
 
+    if [[ ! -d "$item" ]]; then
+      [[ -z "${ROLLBACK_DIR:-}" ]] || rollback_record_added "$item" "$dest_item" "wp-content/$subdir/$name"
+      # `./` keeps a name that starts with # or ; from being read as a comment.
+      printf './%s\0' "$name" >> "$file_list"
+      continue
+    fi
+
     backup_args=()
     if [[ -n "${PROTECTED_WEB_LINKS:-}" ]]; then
       while IFS= read -r protected; do
@@ -139,21 +150,21 @@ merge_wp_content_subdir() {
     fi
     if [[ -n "${ROLLBACK_DIR:-}" ]]; then
       rollback_record_added "$item" "$dest_item" "wp-content/$subdir/$name"
-      if [[ ! -d "$item" ]]; then backup_args+=(--backup "--backup-dir=$ROLLBACK_DIR/files/wp-content/$subdir"); fi
+      backup_args+=(--backup "--backup-dir=$ROLLBACK_DIR/files/wp-content/$subdir/$name")
     fi
-    if [[ -d "$item" ]]; then
-      if [[ -n "${ROLLBACK_DIR:-}" ]]; then
-        backup_args+=(--backup "--backup-dir=$ROLLBACK_DIR/files/wp-content/$subdir/$name")
-      fi
-      mkdir -p "$dest_item"
-      rsync -rlt --checksum "${backup_args[@]}" --perms --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
-        --no-owner --no-group --omit-dir-times "$item/" "$dest_item/"
-    else
-      rsync -rlt --checksum "${backup_args[@]}" --perms --chmod=Fu=rw,Fgo=r \
-        --no-owner --no-group --omit-dir-times "$item" "$dest/"
-    fi
+    mkdir -p "$dest_item"
+    rsync -rlt --checksum "${backup_args[@]}" --perms --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+      --no-owner --no-group --omit-dir-times "$item/" "$dest_item/"
   done < "$item_list"
   rm -f "$item_list"
+
+  if [[ -s "$file_list" ]]; then
+    backup_args=()
+    [[ -z "${ROLLBACK_DIR:-}" ]] || backup_args=(--backup "--backup-dir=$ROLLBACK_DIR/files/wp-content/$subdir")
+    rsync -lt --checksum "${backup_args[@]}" --perms --chmod=Fu=rw,Fgo=r \
+      --no-owner --no-group --omit-dir-times --no-implied-dirs --from0 --files-from="$file_list" "$src/" "$dest/"
+  fi
+  rm -f "$file_list"
 
   report "Merged wp-content/$subdir from $src to $dest"
 }

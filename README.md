@@ -1301,6 +1301,23 @@ persistent cache cannot keep serving the import's options. Repeating a recovery 
 a released site succeeds without comparing the live site with the snapshot again.
 Runs started by 0.1.18 or 0.1.19 keep verifying, releasing and recovering.
 
+### Large sites (0.1.21)
+
+No step of the SSH relay runs a process per file or holds every post in memory:
+
+- `relay-verify` hashes all uploads in one PHP process (the digest is unchanged)
+  and reads posts and pages 200 rows at a time.
+- A first migration copies loose files of `plugins`, `themes` and `uploads` in
+  one `rsync`, and records added files without starting processes.
+- `relay-doctor` refuses, before anything is copied, a source with more than
+  200,000 files or 10 GiB in `wp-content/{plugins,themes,uploads}`, more than
+  1 GiB of database data, or without WP-CLI and PHP, which verification needs.
+- `relay` stops before touching the destination when its own machine cannot hold
+  the staged copy.
+
+Verification needs PHP CLI 7.0 or later on the source and the destination.
+Runs started by earlier engines keep verifying, releasing and recovering.
+
 ### Kinsta downloadable ZIP
 
 `archive-relay BACKUP.zip --provider=kinsta` accepts the native MyKinsta layout:
