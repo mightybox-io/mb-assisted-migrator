@@ -15,7 +15,8 @@ function sqlTokens(string $sql): Generator
     $offset = 0;
     $pattern = '~\G(?:\s+|--[^\r\n]*(?:\r?\n|$)|\#[^\r\n]*(?:\r?\n|$)|/\*.*?\*/|`(?:``|[^`])*`|\'(?:\\\\.|\'\'|[^\'\\\\])*\'|[A-Za-z_][A-Za-z_0-9$]*|-?[0-9]+(?:\.[0-9]+)?|[(),;=.+*/@-])~s';
     while ($offset < strlen($sql)) {
-        if ($sql[$offset] === "'") {
+        if ($sql[$offset] === "'" || $sql[$offset] === '"') {
+            $quote = $sql[$offset];
             $start = $offset++;
             $closed = false;
             while ($offset < strlen($sql)) {
@@ -24,8 +25,8 @@ function sqlTokens(string $sql): Generator
 
                     continue;
                 }
-                if ($sql[$offset++] === "'") {
-                    if (($sql[$offset] ?? '') === "'") {
+                if ($sql[$offset++] === $quote) {
+                    if (($sql[$offset] ?? '') === $quote) {
                         $offset++;
 
                         continue;
@@ -64,7 +65,8 @@ function sqlValue(string $token): ?string
     if (preg_match('/\A-?[0-9]+\z/', $token)) {
         return $token;
     }
-    if ($token[0] !== "'" || substr($token, -1) !== "'") {
+    $quote = $token[0];
+    if (! in_array($quote, ["'", '"'], true) || substr($token, -1) !== $quote) {
         contentFail();
     }
     $s = substr($token, 1, -1);
@@ -76,8 +78,8 @@ function sqlValue(string $token): ?string
                 contentFail();
             }
             $out .= ['0' => "\0", 'n' => "\n", 'r' => "\r", 't' => "\t", 'b' => "\x08", 'Z' => "\x1a"][$s[$i]] ?? $s[$i];
-        } elseif ($s[$i] === "'" && ($s[$i + 1] ?? '') === "'") {
-            $out .= "'";
+        } elseif ($s[$i] === $quote && ($s[$i + 1] ?? '') === $quote) {
+            $out .= $quote;
             $i++;
         } else {
             $out .= $s[$i];
@@ -181,7 +183,15 @@ function archiveContent(string $sql): array
                 do {
                     if (! isset($s[$i])) {
                         contentFail();
-                    } $values[] = sqlValue($s[$i++]);
+                    }
+                    // MyDumper marks byte-preserving string literals with _binary.
+                    if (strtolower($s[$i]) === '_binary') {
+                        $i++;
+                        if (! isset($s[$i]) || ! in_array($s[$i][0], ["'", '"'], true)) {
+                            contentFail();
+                        }
+                    }
+                    $values[] = sqlValue($s[$i++]);
                     $separator = $s[$i++] ?? null;
                 } while ($separator === ',');
                 if ($separator !== ')' || count($values) !== count($columns)) {

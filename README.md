@@ -1394,3 +1394,19 @@ Custom database prefixes are inferred from SQL declarations and normalized by th
 existing identifier parser before mutation; values are not substring-replaced.
 The standard protected replacement/recovery/release/cleanup lifecycle applies.
 Application admission stays separately gated pending owned deployment acceptance.
+
+
+### Protected native GridPane archive relay
+
+The protected archive relay accepts `--provider=gridpane` with an original
+GridPane `.tar.gz` export containing `htdocs/`, a single `database-*` MyDumper
+dump, and completed dump metadata. The bounded adapter stages a private view;
+it does not extract archive paths directly or copy GridPane server credentials.
+It rejects unsupported TAR types, unsafe/colliding paths, incomplete gzip,
+missing table schemas/data chunks and unreviewed MU components. SQL is bounded
+to 64 MiB. MyDumper `_binary` quoted strings retain independent content evidence;
+SQL modes that change quote or escape interpretation remain refused.
+
+Archive digest binding, protected destination checks, recovery snapshots,
+release verification and cleanup use the existing archive relay lifecycle.
+This engine capability alone does not enable a provider in the hosting panel.

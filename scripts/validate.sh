@@ -42,6 +42,8 @@ php -l lib/rocket-archive.php
 php tests/rocket-archive-smoke.php
 php -l lib/xcloud-archive.php
 php tests/xcloud-archive-smoke.php
+php -l lib/gridpane-archive.php
+php tests/gridpane-archive-smoke.php
 php -l lib/archive-file-policy.php
 php -l lib/archive-content.php
 php -l lib/archive-normalization.php
@@ -83,5 +85,6 @@ RELAY_TEST_PROFILE=xcloud-v1 bash tests/relay-smoke.sh
 ARCHIVE_TEST_PROVIDER=kinsta bash tests/archive-relay-smoke.sh
 ARCHIVE_TEST_PROVIDER=rocket bash tests/archive-relay-smoke.sh
 ARCHIVE_TEST_PROVIDER=xcloud bash tests/archive-relay-smoke.sh
+ARCHIVE_TEST_PROVIDER=gridpane bash tests/archive-relay-smoke.sh
 
 printf 'All validation checks passed.\n'
