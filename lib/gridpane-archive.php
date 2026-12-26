@@ -335,6 +335,7 @@ final class GridpaneArchiveView
                 throw new RuntimeException('Incomplete GridPane database dump');
             }
             $schemas = [];
+            $expectedRows = [];
             $data = [];
             $databases = [];
             foreach ($entries as $name => $_) {
@@ -394,7 +395,8 @@ final class GridpaneArchiveView
                 if (! preg_match('/'.preg_quote($section, '/').'\s+real_table_name='.preg_quote($table, '/').'\s+rows\s*=\s*([0-9]+)\s/', $metadata, $m)) {
                     throw new RuntimeException('Missing MyDumper table metadata');
                 }
-                if ((int) $m[1] > 0 && empty($data[$table])) {
+                $expectedRows[$table] = (int) $m[1];
+                if ($expectedRows[$table] > 0 && empty($data[$table])) {
                     throw new RuntimeException('Missing table data');
                 }
                 $sql = $read($name);
@@ -409,18 +411,136 @@ final class GridpaneArchiveView
                 if (array_keys($chunks) !== range(0, count($chunks) - 1)) {
                     throw new RuntimeException('Missing database chunk');
                 }
+                $rows = 0;
                 foreach ($chunks as $name) {
                     $sql = $read($name);
                     if (! preg_match('/^INSERT INTO `'.preg_quote($table, '/').'`(?:\s|\()/m', $sql)) {
                         throw new RuntimeException('Data identity mismatch');
                     }
+                    $rows += self::countDataRows($sql, $table);
+                    if ($rows > $expectedRows[$table]) {
+                        throw new RuntimeException('Database row total mismatch');
+                    }
                     $write($sql."\n");
+                }
+                if ($rows !== $expectedRows[$table]) {
+                    throw new RuntimeException('Incomplete database row total');
                 }
             }
         } finally {
             if (is_resource($output)) {
                 fclose($output);
             } fclose($stream);
+        }
+    }
+
+    /** Count the literal INSERT tuples emitted by MyDumper without executing SQL. */
+    private static function countDataRows(string $sql, string $table): int
+    {
+        $tokens = self::dataTokens($sql);
+        $take = static function () use ($tokens): ?string {
+            if (! $tokens->valid()) {
+                return null;
+            }
+            $token = $tokens->current();
+            $tokens->next();
+
+            return $token;
+        };
+        $rows = 0;
+        while (($token = $take()) !== null) {
+            if ($token === ';') {
+                continue;
+            }
+            if (strtoupper($token) !== 'INSERT' || strtoupper($take() ?? '') !== 'INTO'
+                || $take() !== '`'.$table.'`' || strtoupper($take() ?? '') !== 'VALUES') {
+                throw new RuntimeException('Unsupported MyDumper data statement');
+            }
+            do {
+                if ($take() !== '(') {
+                    throw new RuntimeException('Invalid MyDumper row');
+                }
+                do {
+                    $value = $take();
+                    if (strtolower($value ?? '') === '_binary') {
+                        if ($take() !== "'literal'") {
+                            throw new RuntimeException('Invalid MyDumper binary value');
+                        }
+                    } elseif ($value !== "'literal'" && strtoupper($value ?? '') !== 'NULL'
+                        && ! preg_match('/\A(?:0x[0-9a-f]+|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)\z/i', $value ?? '')) {
+                        throw new RuntimeException('Unsupported MyDumper value');
+                    }
+                    $separator = $take();
+                } while ($separator === ',');
+                if ($separator !== ')') {
+                    throw new RuntimeException('Incomplete MyDumper row');
+                }
+                $rows++;
+                $separator = $take();
+            } while ($separator === ',');
+            if ($separator !== ';') {
+                throw new RuntimeException('Incomplete MyDumper INSERT');
+            }
+        }
+
+        return $rows;
+    }
+
+    /** String contents are discarded; punctuation within strings never counts as tuples. */
+    private static function dataTokens(string $sql): \Generator
+    {
+        $length = strlen($sql);
+        for ($offset = 0; $offset < $length;) {
+            if (ctype_space($sql[$offset])) {
+                $offset++;
+                continue;
+            }
+            if (substr($sql, $offset, 2) === '--' || $sql[$offset] === '#') {
+                $offset = strpos($sql, "\n", $offset) ?: $length;
+                continue;
+            }
+            if (substr($sql, $offset, 2) === '/*') {
+                $end = strpos($sql, '*/', $offset + 2);
+                if ($end === false) {
+                    throw new RuntimeException('Incomplete MyDumper comment');
+                }
+                $comment = substr($sql, $offset, $end + 2 - $offset);
+                $supportedSet = '~\A/\*![0-9]{5,6}\s+SET\s+(?:NAMES\s+(?:binary|utf8|utf8mb4)|FOREIGN_KEY_CHECKS\s*=\s*[01]|SQL_MODE\s*=\s*(?:\x27(?:(?:NO_AUTO_VALUE_ON_ZERO|ERROR_FOR_DIVISION_BY_ZERO|NO_ENGINE_SUBSTITUTION)(?:,(?:NO_AUTO_VALUE_ON_ZERO|ERROR_FOR_DIVISION_BY_ZERO|NO_ENGINE_SUBSTITUTION))*)?\x27|"(?:(?:NO_AUTO_VALUE_ON_ZERO|ERROR_FOR_DIVISION_BY_ZERO|NO_ENGINE_SUBSTITUTION)(?:,(?:NO_AUTO_VALUE_ON_ZERO|ERROR_FOR_DIVISION_BY_ZERO|NO_ENGINE_SUBSTITUTION))*)?")|TIME_ZONE\s*=\s*(?:\x27[+-][0-9]{2}:[0-9]{2}\x27|"[+-][0-9]{2}:[0-9]{2}"))\s*\*/\z~i';
+                if (strncasecmp($comment, '/*M!', 4) === 0
+                    || (str_starts_with($comment, '/*!') && ! preg_match($supportedSet, $comment))) {
+                    throw new RuntimeException('Unsupported MyDumper executable comment');
+                }
+                $offset = $end + 2;
+                continue;
+            }
+            if ($sql[$offset] === "'" || $sql[$offset] === '"') {
+                $quote = $sql[$offset++];
+                $closed = false;
+                while ($offset < $length) {
+                    if ($sql[$offset] === '\\') {
+                        $offset += 2;
+                        continue;
+                    }
+                    if ($sql[$offset++] === $quote) {
+                        if (($sql[$offset] ?? '') === $quote) {
+                            $offset++;
+                            continue;
+                        }
+                        $closed = true;
+                        break;
+                    }
+                }
+                if (! $closed) {
+                    throw new RuntimeException('Incomplete MyDumper string');
+                }
+                yield "'literal'";
+                continue;
+            }
+            if (! preg_match('/\G(?:`[A-Za-z0-9_]+`|0x[0-9a-f]+|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?|[A-Za-z_]+|[(),;])/i', $sql, $match, 0, $offset)) {
+                throw new RuntimeException('Unsupported MyDumper token');
+            }
+            $offset += strlen($match[0]);
+            yield $match[0];
         }
     }
 

@@ -35,5 +35,40 @@ try{
  check('unexpected db file',fixture($files+['./database-123/arbitrary.sql'=>'SQL']),false);
  check('nested db',fixture($files+['./database-123/nested/x.sql'=>'SQL']),false);
  check('multiple database directories',fixture($files+['./database-456/metadata'=>'bad']),false);
+
+ $f=$files;$f['./database-123/metadata']=str_replace('rows = 1','rows = 2',$metadata);
+ check('missing final chunk',fixture($f),false);
+ $f['./database-123/demo.wp_posts.00001.sql']="INSERT INTO `wp_posts` VALUES (2);\n";
+ check('complete two chunks',fixture($f));
+ $f=$files;$f['./database-123/metadata']=str_replace('rows = 1','rows = 0',$metadata);
+ check('unexpected rows',fixture($f),false);
+ $f=$files;$f['./database-123/metadata']=str_replace('# Finished dump at: test',"[`demo`.`wp_options`]\nreal_table_name=wp_options\nrows = 2\n# Finished dump at: test",$metadata);
+ $f['./database-123/demo.wp_options-schema.sql']="CREATE TABLE `wp_options` (`id` bigint);\n";
+ $f['./database-123/demo.wp_options.00000.sql']="INSERT INTO `wp_options` VALUES (1);\n";
+ check('non-post table missing final chunk',fixture($f),false);
+ $f=$files;$f['./database-123/metadata']=str_replace('rows = 1','rows = 3',$metadata);
+ $f['./database-123/demo.wp_posts.00000.sql']=<<<'SQL'
+/*!40101 SET NAMES binary */;
+INSERT INTO `wp_posts` VALUES
+(1, _binary "a\"), (not a tuple);", 'it''s data', NULL),
+(2, 'escaped\'quote', _binary "doubled""quote", -1.25e+3);
+-- INSERT INTO `wp_posts` VALUES (999);
+INSERT INTO `wp_posts` VALUES (3, 'multi
+line (1),(2)', 0xCAFE, .5);
+SQL;
+ check('literal punctuation and multiline multiple inserts',fixture($f));
+ $f=$files;$f['./database-123/demo.wp_posts.00000.sql'].="DELETE FROM `wp_posts`;\n";
+ check('unexpected data mutation',fixture($f),false);
+ $f=$files;$f['./database-123/demo.wp_posts.00000.sql']="/*!40101 SET SQL_MODE='ANSI_QUOTES' */;\n".$f['./database-123/demo.wp_posts.00000.sql'];
+ check('ambiguous double quote mode',fixture($f),false);
+ $f=$files;$f['./database-123/demo.wp_posts.00000.sql']="INSERT INTO `wp_posts` VALUES (_binary 1);\n";
+ check('invalid binary introducer',fixture($f),false);
+ $f=$files;$f['./database-123/demo.wp_posts.00000.sql']="INSERT INTO `wp_posts` VALUES ('unterminated);\n";
+ check('unterminated literal',fixture($f),false);
+
+ foreach (["/*M!100100 INSERT INTO `wp_posts` VALUES (2) */;", "/*!40101 SET NAMES binary; INSERT INTO `wp_posts` VALUES (2) */;"] as $hidden) {
+  $f=$files;$f['./database-123/demo.wp_posts.00000.sql'].=$hidden."\n";
+  check('executable comment cannot hide rows',fixture($f),false);
+ }
  echo "$count GridPane archive checks passed\n";
 }finally{unlink($directory.'/fixture.tar.gz');rmdir($directory);}
