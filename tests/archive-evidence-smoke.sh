@@ -18,7 +18,7 @@ for name in unknown lookalike dropin; do
   bad_sha="$(sha256sum "$T/$name.zip" | cut -d' ' -f1)"
   if php "$ROOT_DIR/lib/archive-normalization.php" "$T/$name.zip" "$bad_sha"; then echo 'Unknown component accepted' >&2; exit 1; fi
 done
-for name in duplicate unquoted columns truncated mode ambiguous oversized; do
+for name in duplicate unquoted columns truncated mode ambiguous oversized ansi-quotes binary-number double-truncated; do
   bad_sha="$(sha256sum "$T/$name.zip" | cut -d' ' -f1)"
   if php "$ROOT_DIR/lib/archive-content.php" inspect "$T/$name.zip" "$bad_sha" https://source.test https://destination.test; then echo 'Unsupported SQL accepted' >&2; exit 1; fi
 done
@@ -33,3 +33,8 @@ for archive in "$T"/blocked-*.zip; do
   if php "$ROOT_DIR/lib/archive-normalization.php" "$archive" "$blocked_sha"; then echo 'Unreviewed sibling accepted' >&2; exit 1; fi
 done
 printf 'Exact provider family exclusions passed\n'
+
+mydumper_sha="$(sha256sum "$T/mydumper.zip" | cut -d' ' -f1)"
+php "$ROOT_DIR/lib/archive-content.php" inspect "$T/mydumper.zip" "$mydumper_sha" https://source.test https://destination.test > "$T/mydumper-expected"
+cmp "$T/expected" "$T/mydumper-expected"
+printf 'MyDumper string evidence passed\n'

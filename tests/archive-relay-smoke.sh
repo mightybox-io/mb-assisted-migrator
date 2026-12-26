@@ -40,7 +40,7 @@ if [[ "$provider" == kinsta ]]; then
   ' "$T/backup.zip"
 fi
 
-if [[ "$provider" == rocket || "$provider" == xcloud ]]; then
+if [[ "$provider" == rocket || "$provider" == xcloud || "$provider" == gridpane ]]; then
   php "$ROOT_DIR/tests/$provider-relay-fixture.php" "$T/backup.zip"
 fi
 
@@ -115,7 +115,7 @@ export ARCHIVE_RELAY_REAL_RSYNC="$REAL_RSYNC"
 export PATH="$T/bin:$PATH"
 sha="$(sha256sum "$T/backup.zip" | awk '{print $1}')"
 cp "$T/backup.zip" "$T/unknown.zip"
-if [[ "$provider" == rocket || "$provider" == xcloud ]]; then
+if [[ "$provider" == rocket || "$provider" == xcloud || "$provider" == gridpane ]]; then
   php "$ROOT_DIR/tests/$provider-relay-fixture.php" "$T/unknown.zip" unknown
 else
   php -r '$z=new ZipArchive();$z->open($argv[1]);$z->addFromString(($argv[2]==="kinsta" ? "public/" : "")."wp-content/mu-plugins/customer.php","custom");$z->close();' "$T/unknown.zip" "$provider"
@@ -265,7 +265,7 @@ for outcome in success failure; do
   if [[ "$transport" == relay ]]; then
     mkdir -p "$fixture/package/htdocs" "$fixture/package/database-package"
     php -r 'require $argv[4]."/lib/provider-zip-layout.php";[$z,$view]=providerArchiveOpen($argv[1],$argv[3]);$z->extractTo($argv[2]);' "$T/backup.zip" "$fixture/package/htdocs" "$provider" "$ROOT_DIR"
-    if [[ "$provider" == rocket || "$provider" == xcloud ]]; then
+    if [[ "$provider" == rocket || "$provider" == xcloud || "$provider" == gridpane ]]; then
       mv "$fixture/package/htdocs/database.sql" "$fixture/package/database-package/database.sql"
       mv "$fixture/package/htdocs/public/wp-content" "$fixture/package/htdocs/wp-content"
     elif [[ "$provider" == kinsta ]]; then

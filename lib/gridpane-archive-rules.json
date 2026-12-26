@@ -1,0 +1,7 @@
+{
+  "mu-plugins/mu-gridpane-mailer.php": "gridpane.mu.mailer-loader-v1",
+  "mu-plugins/gridpane-mailer": "gridpane.mu.mailer-v1",
+  "mu-plugins/wp-cli-login-server.php": "gridpane.mu.cli-login-v1",
+  "object-cache.php": "gridpane.dropin.object-cache-v1",
+  "advanced-cache.php": "gridpane.dropin.advanced-cache-v1"
+}

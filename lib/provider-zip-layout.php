@@ -5,10 +5,10 @@ declare(strict_types=1);
 /** Explicit provider layout, shared by extraction and independent evidence readers. */
 function providerZipLayout(ZipArchive $zip, string $provider): array
 {
-    if (!in_array($provider, ['wpengine', 'kinsta', 'rocket', 'xcloud'], true)) throw new RuntimeException('Unsupported archive provider');
-    if (in_array($provider, ['rocket', 'xcloud'], true)) {
+    if (!in_array($provider, ['wpengine', 'kinsta', 'rocket', 'xcloud', 'gridpane'], true)) throw new RuntimeException('Unsupported archive provider');
+    if (in_array($provider, ['rocket', 'xcloud', 'gridpane'], true)) {
         foreach (['database.sql', 'public/wp-includes/version.php'] as $required) if ($zip->locateName($required) === false) throw new RuntimeException('Rocket layout unavailable');
-        return ['root' => 'public/', 'sql' => 'database.sql', 'profile' => $provider === 'xcloud' ? 'xcloud-v1' : 'rocket-net-v1'];
+        return ['root' => 'public/', 'sql' => 'database.sql', 'profile' => match ($provider) { 'gridpane' => 'gridpane-v1', 'xcloud' => 'xcloud-v1', default => 'rocket-net-v1' }];
     }
     $names = []; $sql = [];
     for ($i = 0; $i < $zip->numFiles; $i++) {
@@ -28,6 +28,11 @@ function providerZipLayout(ZipArchive $zip, string $provider): array
 /** Retain the view owner until all ZipArchive reads have finished. */
 function providerArchiveOpen(string $path, string $provider): array
 {
+    if ($provider === 'gridpane') {
+        require_once __DIR__.'/gridpane-archive.php';
+        $view = new \App\Services\Migrations\Archives\GridpaneArchiveView($path);
+        return [$view->zip, $view];
+    }
     if ($provider === 'xcloud') {
         require_once __DIR__.'/xcloud-archive.php';
         $view = new \App\Services\Migrations\Archives\XcloudArchiveView($path);

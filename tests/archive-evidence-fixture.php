@@ -67,3 +67,13 @@ foreach ($blocked as $index => $component) {
     $z->addFromString('wp-content/mu-plugins/'.$component, '<?php');
     $z->close();
 }
+
+// Native MyDumper uses double-quoted _binary strings. Compare identical content.
+$doubleQuote = chr(34);
+$double = 'CREATE TABLE `custom_posts` ('.implode(',', array_map(fn ($f) => '`'.$f.'` text', $fields)).");\nINSERT INTO `custom_posts` VALUES (".implode(',', array_map(fn ($v) => '_binary '.$doubleQuote.str_replace([chr(92), $doubleQuote, "\n"], [chr(92).chr(92), chr(92).$doubleQuote, chr(92).'n'], $v).$doubleQuote, $row)).");\n";
+foreach (['mydumper' => $double, 'ansi-quotes' => "SET sql_mode='ANSI_QUOTES';\n".$double, 'binary-number' => str_replace('_binary '.$doubleQuote.'1'.$doubleQuote, '_binary 1', $double), 'double-truncated' => substr($double, 0, -4)] as $name => $dump) {
+    copy($dir.'/backup.zip', $dir.'/'.$name.'.zip');
+    $z->open($dir.'/'.$name.'.zip');
+    $z->addFromString('wp-content/mysql.sql', $dump);
+    $z->close();
+}
