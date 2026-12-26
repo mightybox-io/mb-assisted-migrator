@@ -30,7 +30,9 @@ elif command -v shasum >/dev/null 2>&1; then
   hash_stream() { shasum -a 256 | awk '{print $1}'; }
   hash_file() { shasum -a 256 "$1" | awk '{print $1}'; }
 else
-  fail "SHA-256 command is unavailable"
+  # GridPane site shells omit checksum binaries; use bounded-memory PHP hashing.
+  hash_stream() { php -n -r '$h = hash_init("sha256"); if (hash_update_stream($h, STDIN) === false) { exit(1); } echo hash_final($h), "\n";'; }
+  hash_file() { php -n -r '$h = hash_file("sha256", $argv[1]); if ($h === false) { exit(1); } echo $h, "\n";' "$1"; }
 fi
 
 wp_site() (

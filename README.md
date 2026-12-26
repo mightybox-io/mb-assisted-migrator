@@ -230,7 +230,7 @@ MB_MIGRATOR_REF=4fc933afe55c49a9a3b8914a2e70fc0f18cac137 bash -c "$(curl -fsSL h
   --target-db-method=auto
 ```
 
-For a GridPane source, pass the site's `htdocs` directory. The migrator detects
+For a GridPane source, pass the site's `htdocs` directory. Dedicated SFTP + SSH site users can use their jailed `/sites/<domain>/htdocs` path. The source collector uses Bash path handling and PHP fallbacks for private temporary files and checksum verification when the restricted shell omits coreutils. SFTP-only users still cannot run a migration. The migrator detects
 GridPane's standard parent-level `wp-config.php` without copying that file into
 the migration package:
 

@@ -14,15 +14,40 @@ fail() {
 }
 
 [[ "$source_root" == /* ]] || fail "source root must be absolute"
+# Managed site shells may omit basename and dirname. Normalize the selected
+# root with Bash builtins before checking the GridPane parent configuration.
+while [[ "$source_root" != / && "$source_root" == */ ]]; do source_root="${source_root%/}"; done
 [[ -d "$source_root/wp-content" ]] || fail "wp-content not found: $source_root/wp-content"
 
 if [[ -r "$source_root/wp-config.php" ]]; then
   source_config="$source_root/wp-config.php"
-elif [[ "$(basename "$source_root")" == "htdocs" && -r "$(dirname "$source_root")/wp-config.php" ]]; then
-  source_config="$(dirname "$source_root")/wp-config.php"
+elif [[ "${source_root##*/}" == "htdocs" && -r "${source_root%/*}/wp-config.php" ]]; then
+  source_config="${source_root%/*}/wp-config.php"
 else
   fail "wp-config.php is not readable in the source root or its GridPane parent: $source_root"
 fi
+
+# Restricted managed shells may omit coreutils. PHP is already available on
+# these hosts; never accept tempnam's fallback to a different directory.
+source_temp_file() {
+  if command -v mktemp >/dev/null 2>&1; then mktemp "$1"; return; fi
+  [[ -d "${1%/*}" && -w "${1%/*}" ]] || return 1
+  php -n -r '
+    $template = $argv[1];
+    if (substr($template, -6) !== "XXXXXX") { exit(1); }
+    $directory = realpath(dirname($template));
+    if ($directory === false || !is_dir($directory) || !is_writable($directory)) { exit(1); }
+    $path = tempnam($directory, substr(basename($template), 0, -6));
+    if ($path === false) { exit(1); }
+    if (dirname($path) !== $directory || !chmod($path, 0600)) { unlink($path); exit(1); }
+    echo $path, "\n";
+  ' "$1"
+}
+
+source_private_file() {
+  if command -v chmod >/dev/null 2>&1; then chmod 600 "$1"; return; fi
+  php -n -r 'if (!chmod($argv[1], 0600)) { exit(1); }' "$1"
+}
 
 source_wp() (
   cd "$source_root" || return 1
@@ -88,7 +113,7 @@ create_native_config() {
   if [[ "$db_host" == *:/* ]]; then host="${db_host%%:*}"; socket="${db_host#*:}"
   elif [[ "$db_host" == *:* && "${db_host##*:}" =~ ^[0-9]+$ ]]; then host="${db_host%:*}"; port="${db_host##*:}"; fi
 
-  chmod 600 "$cnf"
+  source_private_file "$cnf"
   {
     printf '[client]\nuser="%s"\npassword="%s"\nhost="%s"\n' "$(ini_escape "$db_user")" "$(ini_escape "$db_password")" "$(ini_escape "$host")"
     [[ -z "$port" ]] || printf 'port=%s\n' "$port"
@@ -111,7 +136,7 @@ native_dump() (
   if command -v mariadb-dump >/dev/null 2>&1; then dump_bin="$(command -v mariadb-dump)"
   elif command -v mysqldump >/dev/null 2>&1; then dump_bin="$(command -v mysqldump)"
   else fail "neither mariadb-dump nor mysqldump is available"; fi
-  cnf="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
+  cnf="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
   trap 'rm -f "$cnf"' EXIT
   create_native_config "$cnf"
   dump_args=(
@@ -143,7 +168,7 @@ get_source_url() (
   else return 1; fi
   prefix="$(config_value table_prefix variable)" || return 1
   [[ "$prefix" =~ ^[A-Za-z0-9_]+$ ]] || fail "unsafe table prefix in wp-config.php"
-  cnf="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
+  cnf="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
   trap 'rm -f "$cnf"' EXIT
   create_native_config "$cnf"
   value="$("$client_bin" --defaults-extra-file="$cnf" --batch --skip-column-names "$NATIVE_DB_NAME" -e "SELECT option_value FROM ${prefix}options WHERE option_name='home' LIMIT 1" 2>/dev/null)" || return 1
@@ -155,9 +180,9 @@ get_source_url() (
 export_database() (
   local dump_file wp_dump_bin=""
   local -a wp_export_args
-  dump_file="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-export.sql.XXXXXX")"
-  chmod 600 "$dump_file"
+  dump_file="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-export.sql.XXXXXX")"
   trap 'rm -f "$dump_file"' EXIT
+  source_private_file "$dump_file"
   if [[ "$db_method" != "native" ]] && command -v wp >/dev/null 2>&1; then
     wp_export_args=(--skip-plugins --skip-themes --quiet db export "$dump_file")
     if command -v mysqldump >/dev/null 2>&1; then
@@ -208,7 +233,7 @@ database_bytes() (
   if command -v mariadb >/dev/null 2>&1; then client_bin="$(command -v mariadb)"
   elif command -v mysql >/dev/null 2>&1; then client_bin="$(command -v mysql)"
   else return 0; fi
-  cnf="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
+  cnf="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-db.XXXXXX")"
   trap 'rm -f "$cnf"' EXIT
   create_native_config "$cnf"
   value="$("$client_bin" --defaults-extra-file="$cnf" --batch --skip-column-names "$NATIVE_DB_NAME" -e "$sql" 2>/dev/null)" || return 0
@@ -250,7 +275,7 @@ normalization_scan() {
   done
 
   if [[ "$normalization_profile" != none && -d "$source_root/wp-content/mu-plugins" ]]; then
-    listing="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-normalization.XXXXXX")"
+    listing="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-normalization.XXXXXX")"
     if ! find "$source_root/wp-content/mu-plugins" -mindepth 1 -maxdepth 1 -print0 > "$listing"; then
       rm -f "$listing"
       fail "could not enumerate source must-use plugins"
@@ -296,7 +321,7 @@ archive_files() {
   [[ "$include_content" -eq 0 ]] || paths+=("wp-content")
   # A managed shell may have no /dev/fd. Use a regular NUL-delimited file,
   # preserving arbitrary root filenames without process substitution.
-  listing="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-root-files.XXXXXX")"
+  listing="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-root-files.XXXXXX")"
   if ! (cd "$source_root" && find . -mindepth 1 -maxdepth 1 -type f -print0) > "$listing"; then
     rm -f "$listing"
     fail "could not enumerate source root files"
@@ -306,7 +331,7 @@ archive_files() {
     is_core_root_file "$name" || is_migration_artifact_root_file "$name" || paths+=("$name")
   done < "$listing"
   rm -f "$listing"
-  tar_errors="$(mktemp "${TMPDIR:-/tmp}/mb-migrator-tar-errors.XXXXXX")"
+  tar_errors="$(source_temp_file "${TMPDIR:-/tmp}/mb-migrator-tar-errors.XXXXXX")"
   trap 'rm -f "$tar_errors"' RETURN
   if [[ "${#paths[@]}" -gt 0 ]]; then
     tar -czf - -C "$source_root" -- "${paths[@]}" 2> "$tar_errors" || tar_status=$?
