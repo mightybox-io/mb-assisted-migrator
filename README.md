@@ -1295,9 +1295,10 @@ go through `lib/remote-answer.sh`: the remote host marks the
 answer lines and the exit status, anything else goes to local stderr, and an
 answer without its status is refused. Source preflight distinguishes a gateway
 that returns no framed answer from one that cuts off a framed answer before its
-status; neither response is accepted. A truncated preflight also reports the
-last completed allowlisted check name, without exposing its value or raw source
-output. The source archive and database streams
+status; neither response is accepted. A truncated preflight reports the last started, allowlisted check phase
+when its marker was delivered. The framing process flushes each line so a
+short-lived gateway can deliver that marker before a cutoff. Raw source values
+and SSH output stay private. The source archive and database streams
 cannot be marked, so the source holds their stderr and sends it only on failure.
 
 `relay-recover` and `archive-recover` flush the object cache after restoring, so a

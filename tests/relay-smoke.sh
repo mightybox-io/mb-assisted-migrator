@@ -132,7 +132,7 @@ if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
     mangled) printf 'The remote answer was mixed with unmarked gateway output diagnostic-secret\n' >&2 ;;
     incomplete) printf 'The remote command ended without its answer diagnostic-secret\n' >&2 ;;
     absent) printf 'The remote command returned no framed answer diagnostic-secret\n' >&2 ;;
-    truncated) printf 'rsync=available\nThe remote answer ended before its status diagnostic-secret\n' >&2 ;;
+    truncated) printf 'probe_phase=file_size\nThe remote answer ended before its status diagnostic-secret\n' >&2 ;;
     unknown) printf '[source-collector:error] diagnostic-secret unknown failure\n' >&2 ;;
     *) exit 93 ;;
   esac
@@ -699,6 +699,22 @@ grep -q '"status":"verified"' "$T/replacement.json"
     echo 'A missing answer trailer was accepted' >&2; exit 1
   fi
   grep -q 'ended before its status' "$T/truncated-answer.log"
+)
+
+# A gateway cutoff must retain the last phase emitted before the command slept.
+# The framing process runs unbuffered so the marker survives the lost trailer.
+(
+  # shellcheck source=lib/remote-answer.sh
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() {
+    local remote_command="${!#}"
+    timeout 0.2 bash -c "$remote_command" || true
+  }
+  if remote_answer host "printf 'probe_phase=file_size\n'; sleep 2" > "$T/flushed-cutoff.log" 2>&1; then
+    echo 'A gateway cutoff was accepted' >&2; exit 1
+  fi
+  grep -q '^probe_phase=file_size$' "$T/flushed-cutoff.log"
+  grep -q 'ended before its status' "$T/flushed-cutoff.log"
 )
 
 # A collision containing two markers on one line is incomplete and still fails.

@@ -353,8 +353,11 @@ archive_files() {
 case "$command_name" in
   preflight)
     command -v tar >/dev/null 2>&1 || fail "tar is unavailable"
+    printf 'probe_phase=multisite\n'
     is_multisite && fail "WordPress Multisite is not supported"
+    printf 'probe_phase=database_access\n'
     check_database_export
+    printf 'probe_phase=source_config\n'
     source_prefix="$(config_value table_prefix variable)" || fail "source database prefix is unavailable"
     [[ "$source_prefix" =~ ^[A-Za-z0-9_]{1,40}$ ]] || fail "source database prefix is invalid"
     printf 'table_prefix=%s\n' "$source_prefix"
@@ -364,22 +367,27 @@ case "$command_name" in
     printf 'rsync=%s\n' "$(command -v rsync 2>/dev/null || printf unavailable)"
     # A managed host may expose the selected document root as a symlink. Measure
     # through that root without dereferencing unrelated symlinks inside it.
+    printf 'probe_phase=file_size\n'
     files_kb="$(du -sk "$source_root/." 2>/dev/null | awk 'NR == 1 {print $1}')"
     [[ "$files_kb" =~ ^[0-9]+$ ]] || fail "source file size could not be measured"
     printf 'files_kb=%s\n' "$files_kb"
+    printf 'probe_phase=content_size\n'
     content_size
+    printf 'probe_phase=database_size\n'
     database_size="$(database_bytes 2>/dev/null)" || database_size=""
     # An unread size stays empty, so the compatibility check refuses rather than guesses.
     database_kb=""
     [[ ! "$database_size" =~ ^[0-9]+$ ]] || database_kb=$(((database_size + 1023) / 1024))
     printf 'database_kb=%s\n' "$database_kb"
     printf 'php_cli=%s\n' "$(command -v php 2>/dev/null || printf unavailable)"
+    printf 'probe_phase=permalink\n'
     permalink_mode=unknown
     if command -v wp >/dev/null 2>&1 && permalink_structure="$(source_wp --skip-plugins --skip-themes option get permalink_structure 2>/dev/null)"; then
       permalink_mode=plain
       [[ -z "$permalink_structure" ]] || permalink_mode=pretty
     fi
     printf 'permalink_mode=%s\n' "$permalink_mode"
+    printf 'probe_phase=normalization\n'
     normalization_scan
     ;;
   export-db) export_database ;;

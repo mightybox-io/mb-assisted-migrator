@@ -14,7 +14,7 @@ remote_answer() {
   # Some gateways write a banner without a trailing newline before the remote
   # command starts. Separate it from our first framed line; an unmarked banner
   # remains diagnostic output and cannot become part of the answer.
-  output="$(ssh "${@:1:$#-1}" "printf '\\n'; { ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed 's/^/mb-answer:/'")" || ssh_status=$?
+  output="$(ssh "${@:1:$#-1}" "printf '\\n'; { ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed -u 's/^/mb-answer:/'")" || ssh_status=$?
   while IFS= read -r line; do
     case "$line" in
       mb-answer:mb-status=*)
