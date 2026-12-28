@@ -159,6 +159,12 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
     *"source file size could not be measured"*)
       emit_result blocked migration.source_size_unavailable "MightyBox could not measure the source WordPress files. Confirm that the SSH user can read the complete WordPress root."
       ;;
+    *"bash: command not found"*|*"bash: No such file or directory"*)
+      emit_result blocked migration.source_shell_unavailable "The source SSH account cannot run bash commands. Ask the source host to enable SSH Gateway shell access for this account."
+      ;;
+    *"The remote command ended without its answer"*)
+      emit_result blocked migration.source_answer_incomplete "The source SSH gateway ended the compatibility check before returning a complete answer. Retry the check; if it repeats, contact support."
+      ;;
     # After the collector's own messages: a warning can carry the same words.
     *"Permission denied"*|*"Could not resolve hostname"*|*"Connection timed out"*|*"Operation timed out"*|*"Connection refused"*|*"No route to host"*|*"Host key verification failed"*|*"REMOTE HOST IDENTIFICATION HAS CHANGED"*|*"Connection closed by"*|*"Connection reset by peer"*|*"kex_exchange_identification"*|*"Too many authentication failures"*)
       emit_result blocked migration.source_ssh_unavailable "MightyBox could not authenticate to the source SSH account. Confirm the installed public key, SSH user, host, port, and account access."
