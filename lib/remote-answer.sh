@@ -10,7 +10,7 @@
 # answer fails. Unmarked lines, and the answer of a failed command, go to our
 # stderr so the cause stays visible.
 remote_answer() {
-  local command="${!#}" output line prefix framed answer="" status="" ssh_status=0 mangled=no status_seen=no
+  local command="${!#}" output line prefix framed answer="" status="" ssh_status=0 mangled=no status_seen=no framed_seen=no
   # Some gateways write a banner without a trailing newline before the remote
   # command starts. Separate it from our first framed line; an unmarked banner
   # remains diagnostic output and cannot become part of the answer.
@@ -18,9 +18,11 @@ remote_answer() {
   while IFS= read -r line; do
     case "$line" in
       mb-answer:mb-status=*)
+        framed_seen=yes
         [[ "$status_seen" == no ]] || mangled=yes
         status="${line#mb-answer:mb-status=}"; status_seen=yes ;;
       mb-answer:*)
+        framed_seen=yes
         [[ "$status_seen" == no ]] || mangled=yes
         answer+="${line#mb-answer:}"$'\n' ;;
       # A gateway may write a warning without a newline just before one of
@@ -28,6 +30,7 @@ remote_answer() {
       # the answer. Two markers on one line, or output after the trailer,
       # cannot be recovered and remain a hard failure.
       *mb-answer:*)
+        framed_seen=yes
         prefix="${line%%mb-answer:*}"
         framed="${line#*mb-answer:}"
         printf '%s\n' "$prefix" >&2
@@ -51,7 +54,16 @@ remote_answer() {
   fi
   printf '%s' "$answer" >&2
   [[ "$ssh_status" -eq 0 ]] || return "$ssh_status"
-  [[ "$status" =~ ^[0-9]+$ ]] || { printf 'The remote command ended without its answer\n' >&2; return 1; }
+  if [[ ! "$status" =~ ^[0-9]+$ ]]; then
+    if [[ "$framed_seen" == no ]]; then
+      printf 'The remote command returned no framed answer\n' >&2
+    elif [[ "$status_seen" == no ]]; then
+      printf 'The remote answer ended before its status\n' >&2
+    else
+      printf 'The remote answer had an invalid status\n' >&2
+    fi
+    return 1
+  fi
   return "$status"
 }
 

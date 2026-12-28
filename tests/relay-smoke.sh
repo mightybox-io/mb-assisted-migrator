@@ -131,6 +131,8 @@ if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
     shell) printf 'bash: command not found diagnostic-secret\n' >&2 ;;
     mangled) printf 'The remote answer was mixed with unmarked gateway output diagnostic-secret\n' >&2 ;;
     incomplete) printf 'The remote command ended without its answer diagnostic-secret\n' >&2 ;;
+    absent) printf 'The remote command returned no framed answer diagnostic-secret\n' >&2 ;;
+    truncated) printf 'The remote answer ended before its status diagnostic-secret\n' >&2 ;;
     unknown) printf '[source-collector:error] diagnostic-secret unknown failure\n' >&2 ;;
     *) exit 93 ;;
   esac
@@ -262,6 +264,8 @@ assert_source_failure size migration.source_size_unavailable
 assert_source_failure shell migration.source_shell_unavailable
 assert_source_failure mangled migration.source_answer_mangled
 assert_source_failure incomplete migration.source_answer_incomplete
+assert_source_failure absent migration.source_answer_absent
+assert_source_failure truncated migration.source_answer_truncated
 assert_source_failure unknown migration.source_remote_command_failed
 if RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
   --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
@@ -653,7 +657,7 @@ grep -q 'less than 2.5 GB' "$T/doctor-blocked.json"
 
 # An answer that never arrives whole is not an answer, and the cause is kept.
 RELAY_CUT_ANSWER=remote-snapshot-check assert_blocked migration.destination_preflight_failed
-grep -q 'ended without its answer' "$T/doctor-blocked.log"
+grep -q 'ended before its status' "$T/doctor-blocked.log"
 grep -q "$GATEWAY_WARNING" "$T/doctor-blocked.log"
 mv "$T/target/wp-content" "$T/target/wp-content.away"
 assert_blocked migration.destination_preflight_failed
@@ -677,6 +681,23 @@ grep -q '"status":"verified"' "$T/replacement.json"
   answer="$(remote_answer host true 2> "$T/prefix-warning.log")"
   [[ "$answer" == ready ]] || { echo 'A recoverable gateway prefix corrupted the answer' >&2; exit 1; }
   grep -q 'a warning without a newline' "$T/prefix-warning.log"
+)
+
+# Only the structural outcome crosses this boundary; source text stays out of
+# the customer result. No marker and a missing trailer are different failures.
+(
+  # shellcheck source=lib/remote-answer.sh
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() { printf 'unmarked gateway output\n'; }
+  if remote_answer host true > "$T/absent-answer.log" 2>&1; then
+    echo 'An absent framed answer was accepted' >&2; exit 1
+  fi
+  grep -q 'returned no framed answer' "$T/absent-answer.log"
+  ssh() { printf 'mb-answer:partial\n'; }
+  if remote_answer host true > "$T/truncated-answer.log" 2>&1; then
+    echo 'A missing answer trailer was accepted' >&2; exit 1
+  fi
+  grep -q 'ended before its status' "$T/truncated-answer.log"
 )
 
 # A collision containing two markers on one line is incomplete and still fails.
