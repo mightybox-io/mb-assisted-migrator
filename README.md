@@ -1293,7 +1293,9 @@ harmless tool warning could become part of an answer. The remote commands whose
 output `relay`, `archive-relay` and their doctor, verify and recover commands read
 go through `lib/remote-answer.sh`: the remote host marks the
 answer lines and the exit status, anything else goes to local stderr, and an
-answer without its status is refused. The source archive and database streams
+answer without its status is refused. Source preflight distinguishes a gateway
+that returns no framed answer from one that cuts off a framed answer before its
+status; neither response is accepted. The source archive and database streams
 cannot be marked, so the source holds their stderr and sends it only on failure.
 
 `relay-recover` and `archive-recover` flush the object cache after restoring, so a

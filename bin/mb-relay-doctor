@@ -165,7 +165,13 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
     *"The remote answer was mixed with unmarked gateway output"*)
       emit_result blocked migration.source_answer_mangled "The source SSH gateway mixed unexpected output into the compatibility check. Retry the check; if it repeats, contact support."
       ;;
-    *"The remote command ended without its answer"*)
+    *"The remote command returned no framed answer"*)
+      emit_result blocked migration.source_answer_absent "The source SSH gateway returned no answer to the non-interactive compatibility probe. Confirm this account permits remote shell commands, then retry."
+      ;;
+    *"The remote answer ended before its status"*)
+      emit_result blocked migration.source_answer_truncated "The source SSH gateway cut off the compatibility probe. Retry it; if it repeats, ask the host whether remote commands have a short execution limit."
+      ;;
+    *"The remote answer had an invalid status"*|*"The remote command ended without its answer"*)
       emit_result blocked migration.source_answer_incomplete "The source SSH gateway ended the compatibility check before returning a complete answer. Retry the check; if it repeats, contact support."
       ;;
     # After the collector's own messages: a warning can carry the same words.
