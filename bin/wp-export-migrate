@@ -213,7 +213,7 @@ fi
 # but keeps the first-migration copy and import.
 RELAY_SNAPSHOT=0
 if [[ "${MB_MIGRATOR_RELAY_SNAPSHOT:-}" == protected-v1 && "$REPLACE_EXISTING" -eq 0 ]]; then
-  [[ "$SOURCE_IS_DIRECTORY" -eq 1 && "$PROVIDER" == wordpress-package && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "A recoverable first migration requires the protected SSH relay policy"
+  [[ ( ( "$SOURCE_IS_DIRECTORY" -eq 1 && "$PROVIDER" == wordpress-package ) || ( "$SOURCE_IS_DIRECTORY" -eq 0 && -n "${MB_MIGRATOR_ARCHIVE_POLICY:-}" ) ) && "$DB_IMPORT_MODE" == yes && "$SKIP_DB_BACKUP" -eq 0 && "$TARGET_DB_METHOD" != native && "$MU_PLUGINS_MODE" == skip && "$ROOT_EXTRAS_MODE" == skip && "$MIGRATE_CONFIG" -eq 0 && "$CLEANUP_MODE" == no && "$SAFETY_MODE" == enable ]] || die "A recoverable first migration requires a protected relay policy"
   RELAY_SNAPSHOT=1
 fi
 if [[ "$DB_IMPORT_MODE" != "no" && "$DRY_RUN" -ne 1 ]]; then
@@ -423,6 +423,7 @@ if [[ "$DRY_RUN" -ne 1 ]]; then
   rollback_prepare "$TARGET_ROOT"
   if [[ "$REPLACE_EXISTING" -eq 1 || "$RELAY_SNAPSHOT" -eq 1 ]]; then
     replacement_prepare "$TARGET_ROOT"
+    printf 'replacement-v1\n' > "$ROLLBACK_DIR/restore-started"
   fi
   if [[ "$SAFETY_MODE" == "enable" ]]; then
     "$ROOT_DIR/bin/mb-migrator" safety enable "--target-root=$TARGET_ROOT"

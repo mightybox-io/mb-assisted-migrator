@@ -102,6 +102,7 @@ dest_ssh=(-p "$destination_port" -o BatchMode=yes -o ConnectTimeout=20 -o Server
 id="$(printf '%s' "$expected_sha|$destination|$destination_port|$target_root" | "${hash[@]}" | cut -c1-20)"
 mkdir -p "$state_dir"; state_dir="$(cd "$state_dir" && pwd -P)"
 work="$state_dir/$id"; mkdir -p "$work"; chmod 700 "$state_dir" "$work"
+remote_owned=no; remote=""; restore_launched=no
 lock_dir="$work/lock"; lock_owner="$lock_dir/owner"; lock_host="$(uname -n)"; lock_retain=no
 [[ "$lock_host" =~ ^[A-Za-z0-9._-]+$ ]] || die "Local hostname is unsafe for lock ownership"
 if ! mkdir "$lock_dir" 2>/dev/null; then
@@ -120,6 +121,18 @@ chmod 700 "$lock_dir"
 write_lock() { local temporary="$lock_owner.tmp.$$"; printf 'host=%s\npid=%s\nphase=%s\n' "$lock_host" "$$" "$1" > "$temporary"; chmod 600 "$temporary"; mv "$temporary" "$lock_owner"; }
 write_lock setup
 cleanup_lock() {
+  local status=$? cleaned=yes
+  [[ "$remote_owned" != unknown ]] || cleaned=no
+  if [[ "$status" -ne 0 && "$restore_launched" != yes ]]; then
+    # Only remove a directory this attempt created exclusively, before it ever
+    # launched an importer. Never erase an older retained attempt with this digest.
+    if [[ "$remote_owned" == yes ]]; then
+      ssh "${dest_ssh[@]}" "$destination" "test ! -L '$remote' && rm -rf -- '$remote' && test ! -e '$remote'" >/dev/null 2>&1 || cleaned=no
+    fi
+    if [[ "$cleaned" == yes ]]; then
+      printf '[archive-relay:stopped] Destination unchanged; attempt staging cleaned\n' >&2
+    fi
+  fi
   [[ "$lock_retain" != yes ]] || { warn "Lock retained because restore state is ambiguous: $lock_dir"; return; }
   [[ -f "$lock_owner" && ! -L "$lock_owner" ]] || return
   grep -Fxq "host=$lock_host" "$lock_owner" && grep -Fxq "pid=$$" "$lock_owner" || return
@@ -134,10 +147,15 @@ value_for() { printf '%s\n' "$target_output" | awk -F= -v key="$1" '$1 == key {s
 [[ "$(value_for wp_state)" == installed ]] || die "Destination WordPress is unavailable"
 [[ "$(value_for content_state)" == clean || ( "$replace_existing" == yes && "$(value_for content_state)" == modified ) ]] || die "Destination is not a fresh eligible WordPress site"
 available_kb="$(value_for available_kb)"; [[ "$available_kb" =~ ^[0-9]+$ ]] || die "Destination free space is unavailable"
-required_kb=$(( (expanded_bytes * 2 + 1023) / 1024 + 524288 ))
+required_kb=$(( (expanded_bytes * 2 + 1023) / 1024 + 2097152 + 524288 ))
 [[ "$available_kb" -ge "$required_kb" ]] || die "Destination does not have the conservative transfer and rollback capacity"
-remote="$(remote_answer "${dest_ssh[@]}" "$destination" "umask 077; command -v rsync >/dev/null && command -v php >/dev/null && test -d '$target_root/wp-content' && mkdir -p \"\$HOME/.local/state/mb-migrator/archive-relay/$id/archive\" \"\$HOME/.local/state/mb-migrator/archive-relay/$id/runner\" && cd \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" && pwd -P")"
+snapshot="$(tar -czf - -C "$ROOT_DIR" lib/util.sh lib/wp-cli.sh lib/replacement.sh lib/replacement-files.php lib/remote-snapshot-check.sh |
+  remote_answer "${dest_ssh[@]}" "$destination" "d=\$(mktemp -d) && trap 'rm -rf \"\$d\"' EXIT && tar -xzf - -C \"\$d\" && bash \"\$d/lib/remote-snapshot-check.sh\" '$target_root'")" || snapshot=failed
+[[ "$snapshot" == ready ]] || die "Destination recovery snapshot compatibility check failed"
+remote_owned=unknown
+remote="$(remote_answer "${dest_ssh[@]}" "$destination" "umask 077; command -v rsync >/dev/null && command -v php >/dev/null && command -v flock >/dev/null && test -d '$target_root/wp-content' && mkdir -p \"\$HOME/.local/state/mb-migrator/archive-relay\" && mkdir \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" && mkdir -p \"\$HOME/.local/state/mb-migrator/archive-relay/$id/archive\" \"\$HOME/.local/state/mb-migrator/archive-relay/$id/runner\" && cd \"\$HOME/.local/state/mb-migrator/archive-relay/$id\" && pwd -P")"
 [[ "$remote" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Destination returned an unsupported staging path"
+remote_owned=yes
 rollback_token="$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM:-0}"
 rollback_dir="$remote/rollback-$rollback_token"
 dest_transport=ssh; for arg in "${dest_ssh[@]}"; do printf -v dest_transport '%s %q' "$dest_transport" "$arg"; done
@@ -157,14 +175,12 @@ printf -v restore_command 'bash %q restore %q --provider=%q --target-root=%q --s
 printf -v restore_command 'MB_MIGRATOR_ARCHIVE_POLICY=%q MB_MIGRATOR_ARCHIVE_SHA256=%q %s' \
   "$remote/archive-file-policy.json" "$expected_sha" "$restore_command"
 for arg in "${restore_args[@]}"; do printf -v restore_command '%s %q' "$restore_command" "$arg"; done
-lock_retain=yes; phase restore
-# Persist the recovery location before invoking a command that can partially
-# import. A failed restore must not hide its rollback directory from operators.
-printf -v marker_command 'umask 077; printf "%%s\n" %q > %q' "$rollback_dir" "$remote/current-rollback"
-ssh "${dest_ssh[@]}" "$destination" "$marker_command" || die "Rollback location could not be recorded before restore"
+# Snapshot first-time imports too. The remote wrapper binds pending recovery
+# under flock and publishes current-rollback only after a successful restore.
+printf -v restore_command 'MB_MIGRATOR_ARCHIVE_SNAPSHOT=protected-v1 MB_MIGRATOR_RELAY_SNAPSHOT=protected-v1 bash %q %q %q bash -c %q' \
+  "$remote/runner/lib/remote-restore.sh" "$remote" "$rollback_dir" "$restore_command"
+restore_launched=yes; lock_retain=yes; phase restore
 printf -v login_command 'bash -lc %q' "$restore_command"
 ssh "${dest_ssh[@]}" "$destination" "$login_command"
-printf -v marker_command 'umask 077; printf "%%s\n" %q > %q' "$rollback_dir" "$remote/current-rollback"
-ssh "${dest_ssh[@]}" "$destination" "$marker_command" || die "Restore completed, but rollback readiness could not be recorded"
 phase complete; lock_retain=no
 log "Archive restore completed; retained destination evidence is ready for independent verification."

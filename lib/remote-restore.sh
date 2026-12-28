@@ -10,6 +10,13 @@ remote="$1"; rollback_dir="$2"; shift 2
 (umask 077; : >> "$remote/restore.lock")
 exec 9>>"$remote/restore.lock"
 flock -n 9 || { printf 'Another restore or recovery still holds this destination\n' >&2; exit 1; }
+if [[ "${MB_MIGRATOR_ARCHIVE_SNAPSHOT:-}" == protected-v1 ]]; then
+  # Bind the snapshot protocol while holding the same lock as recovery. Never
+  # overwrite evidence from an earlier attempt against this archive/destination.
+  [[ ! -e "$remote/current-rollback" && ! -e "$remote/pending-rollback" ]] || exit 1
+  (umask 077; printf '%s\n' "$rollback_dir" > "$remote/pending-rollback")
+  (umask 077; printf '%s\n' "$rollback_dir" > "$remote/snapshot-protocol-v1")
+fi
 (umask 077; : > "$remote/import.log")
 status=0
 "$@" > "$remote/import.log" 2>&1 || status=$?

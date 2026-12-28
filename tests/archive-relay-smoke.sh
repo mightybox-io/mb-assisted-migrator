@@ -54,6 +54,10 @@ case "$*" in
     if [[ -f "$ARCHIVE_RELAY_TEST_ROOT/corrupt-content" ]]; then echo '[]'; else
       echo '[{"ID":1,"post_type":"post","post_status":"publish","post_name":"evidence","post_title":"Title","post_content":"Body","post_excerpt":"","post_parent":0,"menu_order":0}]'
     fi ;;
+  *'eval-file '*archive-content-export.php*)
+    if [[ ! -f "$ARCHIVE_RELAY_TEST_ROOT/corrupt-content" ]]; then
+      echo '{"ID":1,"post_type":"post","post_status":"publish","post_name":"evidence","post_title":"Title","post_content":"Body","post_excerpt":"","post_parent":0,"menu_order":0}'
+    fi ;;
   *'post list '*--format=count*) echo 2 ;;
   *'user list --role=administrator --format=count'*) echo 1 ;;
   *'user list --format=count'*) echo 1 ;;
@@ -61,7 +65,11 @@ case "$*" in
   *'option get home'*|*'option get siteurl'*) echo https://destination.example.test ;;
   *'db query SELECT 1'*) echo 1 ;;
   *'db prefix'*|*'config get table_prefix'*) echo wp_ ;;
-  *'db export '*) while [[ "$1" != export ]]; do shift; done; printf 'CREATE TABLE old_table (`id` int);\n' > "$2" ;;
+  *'db export '*)
+    while [[ "$1" != export ]]; do shift; done
+    if [[ "$2" == - ]]; then printf 'CREATE TABLE old_table (`id` int);\n';
+    elif [[ -f "$ARCHIVE_RELAY_TEST_ROOT/fail-snapshot" ]]; then exit 1;
+    else printf 'CREATE TABLE old_table (`id` int);\n' > "$2"; fi ;;
   *'db reset --yes'*) exit 0 ;;
   *'db import '*) [[ ! -f "$ARCHIVE_RELAY_TEST_ROOT/fail-import" ]] ;;
   *'search-replace '*--format=count*) echo 0 ;;
@@ -335,4 +343,62 @@ for outcome in success failure; do
   test ! -e "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
 done
 done
+# A first import must retain its complete baseline and never claim completion on
+# a failed DB import. Recovery must refuse to race the original importer.
+fixture="$T/first-import"
+mkdir -p "$fixture/target/wp-content/plugins/previous"
+printf '<?php\n' > "$fixture/target/wp-config.php"
+printf previous-plugin > "$fixture/target/wp-content/plugins/previous/plugin.php"
+touch "$T/fail-import"
+if "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/backup.zip" --provider="$provider" \
+  --destination=dest@test --target-root="$fixture/target" --archive-sha256="$sha" \
+  --old-url=https://source.example.test --new-url=https://destination.example.test \
+  --state-dir="$fixture/state" > "$T/first-import.log" 2>&1; then exit 1; fi
+rm "$T/fail-import"
+first_id="$(printf '%s' "$sha|dest@test|22|$fixture/target" | sha256sum | cut -c1-20)"
+first_remote="$T/home/.local/state/mb-migrator/archive-relay/$first_id"
+test ! -e "$first_remote/current-rollback"
+saved="$(cat "$first_remote/pending-rollback")"
+test -f "$saved/snapshot-ready"
+recover_first() {
+  "$ROOT_DIR/bin/mb-migrator" archive-recover --destination=dest@test --target-root="$fixture/target" \
+    --archive-sha256="$sha" --run-id=019a4dc8-d9ff-73f2-8e98-2e6905994c10 --expected-url=https://destination.example.test --json
+}
+(
+  exec 8>>"$first_remote/restore.lock"
+  flock -n 8
+  if recover_first > "$T/busy.json" 2>/dev/null; then exit 1; fi
+  test ! -e "$saved/restored"
+)
+recover_first > "$T/first-recovery.json"
+grep -q '"status":"rolled_back"' "$T/first-recovery.json"
+test "$(cat "$fixture/target/wp-content/plugins/previous/plugin.php")" = previous-plugin
+test ! -e "$fixture/target/wp-content/plugins/sample"
+# Missing snapshot evidence after mutation must never be called unchanged.
+rm "$saved/snapshot-ready"
+if recover_first > "$T/corrupt-snapshot.json" 2>/dev/null; then exit 1; fi
+# An actual snapshot export failure occurs before any copy or DB import.
+fixture="$T/first-snapshot-failure"
+mkdir -p "$fixture/target/wp-content/plugins/previous"
+printf '<?php\n' > "$fixture/target/wp-config.php"
+printf untouched > "$fixture/target/wp-content/plugins/previous/plugin.php"
+touch "$T/fail-snapshot"
+if "$ROOT_DIR/bin/mb-migrator" archive-relay "$T/backup.zip" --provider="$provider" \
+  --destination=dest@test --target-root="$fixture/target" --archive-sha256="$sha" \
+  --old-url=https://source.example.test --new-url=https://destination.example.test \
+  --state-dir="$fixture/state" > "$T/first-snapshot.log" 2>&1; then exit 1; fi
+rm "$T/fail-snapshot"
+first_id="$(printf '%s' "$sha|dest@test|22|$fixture/target" | sha256sum | cut -c1-20)"
+first_remote="$T/home/.local/state/mb-migrator/archive-relay/$first_id"
+saved="$(cat "$first_remote/pending-rollback")"
+test ! -e "$saved/snapshot-ready"
+test ! -e "$saved/restore-started"
+test "$(cat "$fixture/target/wp-content/plugins/previous/plugin.php")" = untouched
+recover_first > "$T/unchanged.json"
+grep -q '"status":"destination_unchanged"' "$T/unchanged.json"
+grep -q '"snapshot":false' "$T/unchanged.json"
+test ! -e "$fixture/target/wp-content/mu-plugins/mb-migrator-replacement-hold.php"
+# Legacy evidence cannot infer unchanged from the absence of a snapshot.
+rm "$first_remote/snapshot-protocol-v1"
+if recover_first > "$T/legacy.json" 2>/dev/null; then exit 1; fi
 printf 'archive and SSH relay recovery smoke test passed\n'

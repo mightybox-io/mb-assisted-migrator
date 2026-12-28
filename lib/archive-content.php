@@ -227,7 +227,7 @@ function archiveContent(string $sql): array
     return $rows;
 }
 try {
-    if (!in_array($argc, [6, 7], true) || ! in_array($argv[1], ['inspect', 'verify'], true)) {
+    if (!in_array($argc, [6, 7], true) || ! in_array($argv[1], ['inspect', 'verify', 'verify-stream'], true)) {
         contentFail();
     }
     [, $mode,$archive,$sha,$old,$new] = $argv;
@@ -252,6 +252,38 @@ try {
     }
     $expected = canonicalContent(archiveContent($sql), $old, $new);
     $digest = hash('sha256', json_encode($expected, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    if ($mode === 'verify-stream') {
+        // Consume keyset-ordered rows without retaining a second site-sized copy.
+        $position = 0;
+        $lastId = 0;
+        $seen = 0;
+        while (($line = fgets(STDIN, 67108865)) !== false) {
+            if (! str_ends_with($line, "\n") || ++$seen > 100000) {
+                contentFail();
+            }
+            $row = canonicalContent([json_decode($line, true, 512, JSON_THROW_ON_ERROR)], $old, $old)[0];
+            $id = (int) $row['ID'];
+            if ($id <= $lastId) {
+                contentFail();
+            }
+            $lastId = $id;
+            if (($expected[$position]['ID'] ?? null) === $row['ID']) {
+                if ($expected[$position++] !== $row) {
+                    contentFail();
+                }
+                continue;
+            }
+            // Preserve the existing exception for an additional empty Quick Draft.
+            if ($row['post_type'] !== 'post' || $row['post_status'] !== 'auto-draft'
+                || $row['post_name'] !== '' || $row['post_content'] !== '' || $row['post_excerpt'] !== ''
+                || $row['post_parent'] !== '0' || $row['menu_order'] !== '0') {
+                contentFail();
+            }
+        }
+        if (! feof(STDIN) || $position !== count($expected)) {
+            contentFail();
+        }
+    }
     if ($mode === 'verify') {
         $raw = stream_get_contents(STDIN, 67108865);
         if (strlen($raw) > 67108864) {

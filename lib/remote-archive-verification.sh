@@ -43,12 +43,10 @@ if [[ "$prefix" =~ ^[A-Za-z0-9_]+$ ]]; then
   [[ "$old_matches" == 0 ]] && serialized_urls=yes
 fi
 content=no; content_count=0; content_sha256=""
-content_file="$(mktemp "$state_root/content-check.XXXXXX")"
-trap 'rm -f "$content_file"' EXIT
-if (ulimit -f 65536; wp_site post list --post_type=post,page --post_status=publish,future,draft,pending,private,trash,auto-draft,inherit \
-    --fields=ID,post_type,post_status,post_name,post_title,post_content,post_excerpt,post_parent,menu_order \
-    --orderby=ID --order=ASC --posts_per_page=-1 --format=json) > "$content_file" 2>/dev/null \
-    && content_output="$(php "$state_root/runner/lib/archive-content.php" verify "$state_root/archive/backup.zip" "$expected_sha" "$old_url" "$expected_url" "$provider" < "$content_file" 2>/dev/null)"; then
+# Stream rows from bounded keyset batches directly into the independent archive
+# comparison. pipefail rejects a truncated producer even if its prefix matched.
+if content_output="$(wp_site eval-file "$state_root/runner/lib/archive-content-export.php" 2>/dev/null \
+    | php "$state_root/runner/lib/archive-content.php" verify-stream "$state_root/archive/backup.zip" "$expected_sha" "$old_url" "$expected_url" "$provider" 2>/dev/null)"; then
   content=yes
   content_count="$(printf '%s\n' "$content_output" | awk -F= '$1 == "content_count" {print $2}')"
   content_sha256="$(printf '%s\n' "$content_output" | awk -F= '$1 == "content_sha256" {print $2}')"
