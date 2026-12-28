@@ -183,6 +183,22 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
         normalization) last_phase='scanning host-specific files' ;;
         *) last_phase='before a phase marker was delivered' ;;
       esac
+      if [[ -z "$last_phase_code" ]]; then
+        # The framed wrapper ran, but the stdin-fed source script never emitted
+        # its first marker. Probe the same pinned host without writing to it.
+        inline_probe="$(remote_answer "${source_ssh[@]}" "$source_host" 'printf mb-inline-probe=ok' 2>/dev/null)" || inline_probe=""
+        if [[ "$inline_probe" != mb-inline-probe=ok ]]; then
+          emit_result blocked migration.source_inline_probe_failed "The source SSH gateway did not complete a minimal remote shell command. Confirm this account permits non-interactive shell commands."
+          exit 1
+        fi
+        stdin_probe="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command)" 2>/dev/null <<<'printf mb-stdin-probe=ok')" || stdin_probe=""
+        if [[ "$stdin_probe" != mb-stdin-probe=ok ]]; then
+          emit_result blocked migration.source_stdin_probe_failed "The source SSH gateway ran an inline shell command but did not complete a minimal stdin-fed bash command. Contact the host about SSH standard-input support or use a backup ZIP."
+          exit 1
+        fi
+        emit_result blocked migration.source_bootstrap_cutoff "The source SSH gateway passed minimal shell and stdin checks, but the WordPress source probe stopped before its first phase marker. Check access to the selected WordPress root and configuration."
+        exit 1
+      fi
       emit_result blocked migration.source_answer_truncated "The source SSH gateway cut off the compatibility probe $last_phase. Retry it; if it repeats, ask the host whether remote commands have a short execution limit."
       ;;
     *"The remote answer had an invalid status"*|*"The remote command ended without its answer"*)
