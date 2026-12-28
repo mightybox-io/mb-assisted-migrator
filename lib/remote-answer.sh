@@ -11,7 +11,10 @@
 # stderr so the cause stays visible.
 remote_answer() {
   local command="${!#}" output line answer="" status="" ssh_status=0 mangled=no
-  output="$(ssh "${@:1:$#-1}" "{ ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed 's/^/mb-answer:/'")" || ssh_status=$?
+  # Some gateways write a banner without a trailing newline before the remote
+  # command starts. Separate it from our first framed line; an unmarked banner
+  # remains diagnostic output and cannot become part of the answer.
+  output="$(ssh "${@:1:$#-1}" "printf '\\n'; { ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed 's/^/mb-answer:/'")" || ssh_status=$?
   while IFS= read -r line; do
     case "$line" in
       mb-answer:mb-status=*) status="${line#mb-answer:mb-status=}" ;;
@@ -21,7 +24,10 @@ remote_answer() {
       ?*) printf '%s\n' "$line" >&2 ;;
     esac
   done <<< "$output"
-  [[ "$mangled" == no ]] || status=""
+  if [[ "$mangled" == yes ]]; then
+    printf 'The remote answer was mixed with unmarked gateway output\n' >&2
+    status=""
+  fi
   if [[ "$ssh_status" -eq 0 && "$status" == 0 ]]; then
     printf '%s' "$answer"
     return 0

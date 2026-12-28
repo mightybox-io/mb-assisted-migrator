@@ -129,6 +129,7 @@ if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
     tools) printf '[source-collector:error] tar is unavailable diagnostic-secret\n' >&2 ;;
     size) printf '[source-collector:error] source file size could not be measured diagnostic-secret\n' >&2 ;;
     shell) printf 'bash: command not found diagnostic-secret\n' >&2 ;;
+    mangled) printf 'The remote answer was mixed with unmarked gateway output diagnostic-secret\n' >&2 ;;
     incomplete) printf 'The remote command ended without its answer diagnostic-secret\n' >&2 ;;
     unknown) printf '[source-collector:error] diagnostic-secret unknown failure\n' >&2 ;;
     *) exit 93 ;;
@@ -259,6 +260,7 @@ assert_source_failure database migration.source_database_export_unavailable
 assert_source_failure tools migration.source_tools_unavailable
 assert_source_failure size migration.source_size_unavailable
 assert_source_failure shell migration.source_shell_unavailable
+assert_source_failure mangled migration.source_answer_mangled
 assert_source_failure incomplete migration.source_answer_incomplete
 assert_source_failure unknown migration.source_remote_command_failed
 if RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
@@ -674,6 +676,22 @@ grep -q '"status":"verified"' "$T/replacement.json"
   if remote_answer host true > "$T/mangled.log" 2>&1; then
     echo 'A mangled answer was accepted' >&2; exit 1
   fi
+  grep -q 'mixed with unmarked gateway output' "$T/mangled.log"
+)
+
+# A gateway banner with no trailing newline must stay separate from the first
+# framed answer line. This is a read-only command and does not relax pinning.
+(
+  # shellcheck source=lib/remote-answer.sh
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() {
+    local command="${!#}"
+    printf 'gateway warning without newline:'
+    bash -c "$command"
+  }
+  answer="$(remote_answer host 'printf ready' 2> "$T/banner-warning.log")"
+  [[ "$answer" == ready ]] || { echo 'A banner corrupted the remote answer' >&2; exit 1; }
+  grep -q 'gateway warning without newline' "$T/banner-warning.log"
 )
 
 printf 'relay smoke test passed\n'

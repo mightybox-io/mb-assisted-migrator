@@ -162,6 +162,9 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
     *"bash: command not found"*|*"bash: No such file or directory"*)
       emit_result blocked migration.source_shell_unavailable "The source SSH account cannot run bash commands. Ask the source host to enable SSH Gateway shell access for this account."
       ;;
+    *"The remote answer was mixed with unmarked gateway output"*)
+      emit_result blocked migration.source_answer_mangled "The source SSH gateway mixed unexpected output into the compatibility check. Retry the check; if it repeats, contact support."
+      ;;
     *"The remote command ended without its answer"*)
       emit_result blocked migration.source_answer_incomplete "The source SSH gateway ended the compatibility check before returning a complete answer. Retry the check; if it repeats, contact support."
       ;;
