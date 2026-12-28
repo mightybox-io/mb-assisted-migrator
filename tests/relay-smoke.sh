@@ -668,13 +668,24 @@ verify_cut --replace-existing > "$T/replacement.json"
 php -r 'json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR);' "$T/replacement.json"
 grep -q '"status":"verified"' "$T/replacement.json"
 
-# Unmarked text that runs into an answer line leaves no answer at all.
+# A gateway warning before a complete framed line can be stripped without
+# changing the answer. The warning remains diagnostic output.
 (
   # shellcheck source=lib/remote-answer.sh
   source "$ROOT_DIR/lib/remote-answer.sh"
   ssh() { printf 'a warning without a newline: mb-answer:ready\nmb-answer:mb-status=0\n'; }
+  answer="$(remote_answer host true 2> "$T/prefix-warning.log")"
+  [[ "$answer" == ready ]] || { echo 'A recoverable gateway prefix corrupted the answer' >&2; exit 1; }
+  grep -q 'a warning without a newline' "$T/prefix-warning.log"
+)
+
+# A collision containing two markers on one line is incomplete and still fails.
+(
+  # shellcheck source=lib/remote-answer.sh
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() { printf 'warning mb-answer:ready mb-answer:mb-status=0\n'; }
   if remote_answer host true > "$T/mangled.log" 2>&1; then
-    echo 'A mangled answer was accepted' >&2; exit 1
+    echo 'A collided answer was accepted' >&2; exit 1
   fi
   grep -q 'mixed with unmarked gateway output' "$T/mangled.log"
 )

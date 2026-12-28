@@ -10,17 +10,34 @@
 # answer fails. Unmarked lines, and the answer of a failed command, go to our
 # stderr so the cause stays visible.
 remote_answer() {
-  local command="${!#}" output line answer="" status="" ssh_status=0 mangled=no
+  local command="${!#}" output line prefix framed answer="" status="" ssh_status=0 mangled=no status_seen=no
   # Some gateways write a banner without a trailing newline before the remote
   # command starts. Separate it from our first framed line; an unmarked banner
   # remains diagnostic output and cannot become part of the answer.
   output="$(ssh "${@:1:$#-1}" "printf '\\n'; { ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed 's/^/mb-answer:/'")" || ssh_status=$?
   while IFS= read -r line; do
     case "$line" in
-      mb-answer:mb-status=*) status="${line#mb-answer:mb-status=}" ;;
-      mb-answer:*) answer+="${line#mb-answer:}"$'\n' ;;
-      # Unmarked text ran into an answer line: the answer is not whole.
-      *mb-answer:*) mangled=yes; printf '%s\n' "$line" >&2 ;;
+      mb-answer:mb-status=*)
+        [[ "$status_seen" == no ]] || mangled=yes
+        status="${line#mb-answer:mb-status=}"; status_seen=yes ;;
+      mb-answer:*)
+        [[ "$status_seen" == no ]] || mangled=yes
+        answer+="${line#mb-answer:}"$'\n' ;;
+      # A gateway may write a warning without a newline just before one of
+      # our framed lines. The framed suffix is intact; keep the prefix out of
+      # the answer. Two markers on one line, or output after the trailer,
+      # cannot be recovered and remain a hard failure.
+      *mb-answer:*)
+        prefix="${line%%mb-answer:*}"
+        framed="${line#*mb-answer:}"
+        printf '%s\n' "$prefix" >&2
+        if [[ "$framed" == *mb-answer:* || "$status_seen" == yes ]]; then
+          mangled=yes
+        elif [[ "$framed" == mb-status=* ]]; then
+          status="${framed#mb-status=}"; status_seen=yes
+        else
+          answer+="$framed"$'\n'
+        fi ;;
       ?*) printf '%s\n' "$line" >&2 ;;
     esac
   done <<< "$output"
