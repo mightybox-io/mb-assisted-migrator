@@ -132,7 +132,7 @@ if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
     mangled) printf 'The remote answer was mixed with unmarked gateway output diagnostic-secret\n' >&2 ;;
     incomplete) printf 'The remote command ended without its answer diagnostic-secret\n' >&2 ;;
     absent) printf 'The remote command returned no framed answer diagnostic-secret\n' >&2 ;;
-    truncated) printf 'The remote answer ended before its status diagnostic-secret\n' >&2 ;;
+    truncated) printf 'rsync=available\nThe remote answer ended before its status diagnostic-secret\n' >&2 ;;
     unknown) printf '[source-collector:error] diagnostic-secret unknown failure\n' >&2 ;;
     *) exit 93 ;;
   esac
@@ -250,6 +250,7 @@ assert_source_failure() {
     echo "Source failure $failure unexpectedly passed preflight" >&2; exit 1
   fi
   grep -q "\"reason_code\":\"$expected_code\"" <<< "$output"
+  [[ "$failure" != truncated ]] || grep -q "scanning site file size" <<< "$output"
   if grep -q 'diagnostic-secret' <<< "$output"; then
     echo "Source failure $failure leaked raw diagnostic output" >&2; exit 1
   fi
