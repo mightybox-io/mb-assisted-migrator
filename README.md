@@ -1410,3 +1410,27 @@ SQL modes that change quote or escape interpretation remain refused.
 Archive digest binding, protected destination checks, recovery snapshots,
 release verification and cleanup use the existing archive relay lifecycle.
 This engine capability alone does not enable a provider in the hosting panel.
+
+### Recoverable first archive imports and bounded content verification (0.1.24)
+
+Protected archive relay imports now take the same complete, verified destination
+snapshot as replacements before copying files or importing SQL. Compatibility
+checks enforce the existing 1 GiB snapshot bound and reserve transfer, extraction
+and snapshot disk space. The importer and recovery share `restore.lock`;
+`pending-rollback` binds an interrupted attempt and `current-rollback` is published
+only after the importer succeeds. A protocol-bound attempt stopped before mutation
+can return `destination_unchanged`; missing snapshot evidence after mutation stays
+blocked. Earlier attempts without that protocol never infer an unchanged site.
+
+A terminal pre-copy failure reports unchanged only after cleaning staging created
+exclusively by that attempt. Existing retained directories are never overwritten
+or removed by a later attempt. Lost allocation responses remain ambiguous.
+
+Archive content verification reads the destination in 200-row keyset batches and
+streams newline-delimited rows into the immutable archive comparison. It rejects
+truncated, duplicated, out-of-order, missing or altered content; only additional
+empty WordPress Quick Draft posts retain their existing exception. This removes
+the destination's aggregate 64 MiB JSON cap without increasing the independent
+64 MiB archive SQL or 100,000 selected-row safety bounds. A 20,000-post regression
+whose destination JSON exceeds 64 MiB runs under a 256 MiB verifier memory limit.
+These local tests do not certify deployment throughput or larger upload limits.

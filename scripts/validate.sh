@@ -46,6 +46,7 @@ php -l lib/gridpane-archive.php
 php tests/gridpane-archive-smoke.php
 php -l lib/archive-file-policy.php
 php -l lib/archive-content.php
+php -l lib/archive-content-export.php
 php -l lib/archive-normalization.php
 php -l lib/replacement-hold.php
 php -l lib/replacement-files.php
@@ -58,6 +59,7 @@ smoke_suites=(
   tests/database-prefix-package.sh
   tests/replacement-smoke.sh
   tests/archive-evidence-smoke.sh
+  tests/archive-content-stream-smoke.sh
   tests/archive-file-policy-smoke.sh
   tests/archive-relay-smoke.sh
   tests/smoke.sh

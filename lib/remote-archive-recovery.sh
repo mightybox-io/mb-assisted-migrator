@@ -6,7 +6,11 @@ transport="${7:-archive}"
 ROOT_DIR="$remote/runner"
 [[ ! -L "$remote" && ! -L "$saved" ]] || exit 1
 outcome=recovered
-if [[ "$transport" == relay ]]; then
+protected_archive=no
+if [[ "$transport" == archive && ! -L "$remote/snapshot-protocol-v1" && "$(cat "$remote/snapshot-protocol-v1" 2>/dev/null || true)" == "$saved" ]]; then
+  protected_archive=yes
+fi
+if [[ "$transport" == relay || "$protected_archive" == yes ]]; then
   # A restore can outlive the SSH connection that started it. Never race it, or a
   # second recovery: hold the importer's lock until this one and its children end.
   command -v flock >/dev/null 2>&1 || exit 1
@@ -14,6 +18,9 @@ if [[ "$transport" == relay ]]; then
   flock -n 9 || { printf busy; exit 0; }
   # The importer changes nothing but its HTTP hold before the snapshot is complete.
   [[ "$(cat "$saved/snapshot-ready" 2>/dev/null || true)" == replacement-v1 ]] || outcome=unchanged
+  if [[ "$protected_archive" == yes && "$outcome" == unchanged && -e "$saved/restore-started" ]]; then
+    exit 1 # Lost/corrupt snapshot evidence after mutation is never unchanged.
+  fi
 fi
 if [[ "$outcome" == recovered ]]; then
   [[ -d "$saved" ]] || exit 1
@@ -27,9 +34,9 @@ case "$transport" in
 esac
 # The second digest is 0.1.18's helpers, so runs it left held stay usable.
 helpers="$(cat "$ROOT_DIR/lib/replacement.sh" "$ROOT_DIR/lib/replacement-files.php" "$ROOT_DIR/lib/replacement-hold.php" "$ROOT_DIR/lib/wp-cli.sh" "$ROOT_DIR/lib/util.sh" | sha256sum | awk '{print $1}')"
-[[ "$helpers" == "$expected_helpers" || "$helpers" == 01565cc4f32a23e9f882142a049ce02fa4eec8b9e2e31d2d530066f469eab14e ]] || exit 1
+[[ "$helpers" == "$expected_helpers" || "$helpers" == ca3bc518c842102dd66045760ad510d3b271958cf03076282f298caa492285b4 || "$helpers" == 01565cc4f32a23e9f882142a049ce02fa4eec8b9e2e31d2d530066f469eab14e ]] || exit 1
 # A directory lock outlives a killed recovery, so the relay relies on its flock alone.
-if [[ "$transport" == archive ]]; then
+if [[ "$transport" == archive && "$protected_archive" != yes ]]; then
   mkdir "$remote/recovery-lock" || exit 1
   trap 'rmdir "$remote/recovery-lock"' EXIT
 fi
@@ -56,6 +63,9 @@ if [[ "$outcome" == unchanged ]]; then
   for pair in replacement-hold.php:mb-migrator-replacement-hold.php migration-safety.php:mb-migrator-safety.php; do
     file="$mu/${pair#*:}"
     if [[ -e "$file" || -L "$file" ]]; then
+      if [[ "$transport" == archive ]]; then
+        [[ "${pair%%:*}" == replacement-hold.php && ! -L "$saved/hold-owned" && "$(cat "$saved/hold-owned" 2>/dev/null || true)" == replacement-v1 ]] || exit 1
+      fi
       [[ ! -L "$file" ]] && cmp -s "$ROOT_DIR/lib/${pair%%:*}" "$file" || exit 1
       rm -f "$file"
     fi

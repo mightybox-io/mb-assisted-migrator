@@ -44,6 +44,7 @@ replacement_prepare() {
   available_kb="$(replacement_free_kb "$target")"
   replacement_content_fits "$existing_kb" "$available_kb" || die "Replacement snapshot exceeds the bounded capacity budget"
   mkdir -p "$target/wp-content/mu-plugins"
+  printf 'replacement-v1\n' > "$ROLLBACK_DIR/hold-owned"
   install -m 644 "$ROOT_DIR/lib/replacement-hold.php" "$hold"
   (set +o posix; ulimit -f "$((replacement_snapshot_limit_kb - existing_kb))"; wp_in_root "$target" --skip-plugins --skip-themes db export "$ROLLBACK_DIR/database-before.sql" --skip-comments --skip-dump-date --order-by-primary --hex-blob) || die "Replacement database snapshot failed or exceeded its limit"
   [[ -s "$ROLLBACK_DIR/database-before.sql" ]] || die "Replacement database snapshot is empty"
