@@ -128,6 +128,8 @@ if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
     database) printf '[source-collector:error] no usable WP-CLI or native database export path was found diagnostic-secret\n' >&2 ;;
     tools) printf '[source-collector:error] tar is unavailable diagnostic-secret\n' >&2 ;;
     size) printf '[source-collector:error] source file size could not be measured diagnostic-secret\n' >&2 ;;
+    shell) printf 'bash: command not found diagnostic-secret\n' >&2 ;;
+    incomplete) printf 'The remote command ended without its answer diagnostic-secret\n' >&2 ;;
     unknown) printf '[source-collector:error] diagnostic-secret unknown failure\n' >&2 ;;
     *) exit 93 ;;
   esac
@@ -256,6 +258,8 @@ assert_source_failure multisite migration.source_multisite_unsupported
 assert_source_failure database migration.source_database_export_unavailable
 assert_source_failure tools migration.source_tools_unavailable
 assert_source_failure size migration.source_size_unavailable
+assert_source_failure shell migration.source_shell_unavailable
+assert_source_failure incomplete migration.source_answer_incomplete
 assert_source_failure unknown migration.source_remote_command_failed
 if RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
   --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
