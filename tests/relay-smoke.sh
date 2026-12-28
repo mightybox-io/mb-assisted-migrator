@@ -121,7 +121,14 @@ case "${RELAY_SOURCE_FAILURE:-}" in
 esac
 source "$GATEWAY_LIB"
 gateway "$*"
-if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" ]]; then
+if [[ "$host" == source@test ]]; then
+  case "${RELAY_SOURCE_FAILURE:-}" in
+    inline_cutoff) printf 'mb-answer:\n'; exit 0 ;;
+    stdin_cutoff) if [[ "$*" == *'bash -s --'* ]]; then printf 'mb-answer:\n'; exit 0; fi ;;
+    bootstrap_cutoff) if [[ "$*" == *'bash -s -- preflight'* ]]; then printf 'mb-answer:\n'; exit 0; fi ;;
+  esac
+fi
+if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" && "${RELAY_SOURCE_FAILURE:-}" != stdin_cutoff && "${RELAY_SOURCE_FAILURE:-}" != bootstrap_cutoff ]]; then
   case "$RELAY_SOURCE_FAILURE" in
     root) printf '[source-collector:error] wp-content not found: diagnostic-secret\n' >&2 ;;
     multisite) printf '[source-collector:error] WordPress Multisite is not supported diagnostic-secret\n' >&2 ;;
@@ -267,6 +274,9 @@ assert_source_failure mangled migration.source_answer_mangled
 assert_source_failure incomplete migration.source_answer_incomplete
 assert_source_failure absent migration.source_answer_absent
 assert_source_failure truncated migration.source_answer_truncated
+assert_source_failure inline_cutoff migration.source_inline_probe_failed
+assert_source_failure stdin_cutoff migration.source_stdin_probe_failed
+assert_source_failure bootstrap_cutoff migration.source_bootstrap_cutoff
 assert_source_failure unknown migration.source_remote_command_failed
 if RELAY_TARGET_MODIFIED=1 "$ROOT_DIR/bin/mb-migrator" relay-doctor source@test \
   --destination=dest@test --source-root="$T/source" --target-root="$T/target" \
