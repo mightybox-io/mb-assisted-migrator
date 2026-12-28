@@ -169,7 +169,19 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
       emit_result blocked migration.source_answer_absent "The source SSH gateway returned no answer to the non-interactive compatibility probe. Confirm this account permits remote shell commands, then retry."
       ;;
     *"The remote answer ended before its status"*)
-      emit_result blocked migration.source_answer_truncated "The source SSH gateway cut off the compatibility probe. Retry it; if it repeats, ask the host whether remote commands have a short execution limit."
+      # A failed framed answer is sent to this private temporary file. Read only
+      # an allowlisted field name, never its value or the gateway's raw output.
+      last_field="$(printf '%s\n' "$source_error" | awk -F= '/^(table_prefix|source_root|source_config|wp_cli|rsync|files_kb|content_files|content_kb|database_kb|php_cli|permalink_mode|normalization_profile|normalization_rule_ids|normalization_unknown_count)=/ {field=$1} END {print field}')"
+      case "$last_field" in
+        rsync) last_phase='scanning site file size' ;;
+        files_kb|content_files) last_phase='scanning wp-content' ;;
+        content_kb) last_phase='measuring database size' ;;
+        database_kb|php_cli) last_phase='checking permalinks' ;;
+        permalink_mode) last_phase='scanning host-specific files' ;;
+        normalization_profile|normalization_rule_ids|normalization_unknown_count) last_phase='finishing the source response' ;;
+        *) last_phase='initial WordPress and database checks' ;;
+      esac
+      emit_result blocked migration.source_answer_truncated "The source SSH gateway cut off the compatibility probe while $last_phase. Retry it; if it repeats, ask the host whether remote commands have a short execution limit."
       ;;
     *"The remote answer had an invalid status"*|*"The remote command ended without its answer"*)
       emit_result blocked migration.source_answer_incomplete "The source SSH gateway ended the compatibility check before returning a complete answer. Retry the check; if it repeats, contact support."
