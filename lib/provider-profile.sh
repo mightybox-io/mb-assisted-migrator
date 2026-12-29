@@ -17,6 +17,13 @@ wpengine.mu.force-strong-passwords-v1|mu-plugins/force-strong-passwords
 wpengine.mu.loader-v1|mu-plugins/mu-plugin.php
 wpengine.mu.slt-force-strong-passwords-v1|mu-plugins/slt-force-strong-passwords.php
 wpengine.mu.stop-long-comments-v1|mu-plugins/stop-long-comments.php
+wpengine.mu.seamless-login-loader-v1|mu-plugins/wpe-wp-sign-on-plugin.php
+wpengine.mu.seamless-login-v1|mu-plugins/wpe-wp-sign-on-plugin
+wpengine.mu.cache-loader-v1|mu-plugins/wpe-cache-plugin.php
+wpengine.mu.cache-plugin-v1|mu-plugins/wpe-cache-plugin
+wpengine.mu.update-source-loader-v1|mu-plugins/wpe-update-source-selector.php
+wpengine.mu.update-source-selector-v1|mu-plugins/wpe-update-source-selector
+wpengine.mu.security-auditor-v1|mu-plugins/wpengine-security-auditor.php
 EOF
       ;;
     kinsta-v1)

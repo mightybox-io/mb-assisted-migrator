@@ -38,6 +38,18 @@ else
   printf managed > "$T/source/wp-content/mu-plugins/$known_dir/loader.php"
 fi
 printf custom > "$T/source/wp-content/mu-plugins/customer-mu.php"
+if [[ "$profile" == wp-engine-v1 ]]; then
+  printf managed > "$T/source/wp-content/mu-plugins/wpe-wp-sign-on-plugin.php"
+  mkdir "$T/source/wp-content/mu-plugins/wpe-wp-sign-on-plugin"
+  printf managed > "$T/source/wp-content/mu-plugins/wpe-wp-sign-on-plugin/loader.php"
+  printf managed > "$T/source/wp-content/mu-plugins/wpe-cache-plugin.php"
+  mkdir "$T/source/wp-content/mu-plugins/wpe-cache-plugin"
+  printf managed > "$T/source/wp-content/mu-plugins/wpe-cache-plugin/loader.php"
+  printf managed > "$T/source/wp-content/mu-plugins/wpe-update-source-selector.php"
+  mkdir "$T/source/wp-content/mu-plugins/wpe-update-source-selector"
+  printf managed > "$T/source/wp-content/mu-plugins/wpe-update-source-selector/loader.php"
+  printf managed > "$T/source/wp-content/mu-plugins/wpengine-security-auditor.php"
+fi
 ln -s test.txt "$T/source/wp-content/uploads/alias.txt"
 cat > "$T/bin/wp" <<'WP'
 #!/usr/bin/env bash
@@ -246,7 +258,7 @@ php -r '$d=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);
 grep -q '"permalink_mode":"plain"' <<< "$doctor_output"
 grep -q '"content_state":"clean"' <<< "$doctor_output"
 grep -q "\"profile_id\":\"$profile\"" <<< "$doctor_output"
-grep -Fq "\"rule_ids\":[\"$known_rule\"]" <<< "$doctor_output"
+php -r '$v=json_decode($argv[1],true,512,JSON_THROW_ON_ERROR); if (!in_array($argv[2],$v["normalization"]["rule_ids"],true) || count($v["normalization"]["rule_ids"]) !== ($argv[3] === "wp-engine-v1" ? 8 : 1)) exit(1);' "$doctor_output" "$known_rule" "$profile"
 grep -q "\"unknown_components_count\":$unknown_count" <<< "$doctor_output"
 php -r '$v=json_decode($argv[1],true,512,JSON_THROW_ON_ERROR); $expected=(int)$argv[2] ? ["mu-plugins/customer-mu.php"] : []; if ($v["normalization"]["unknown_component_paths"] !== $expected) exit(1);' "$doctor_output" "$unknown_count"
 test ! -e "$T/state"
