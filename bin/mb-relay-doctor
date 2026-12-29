@@ -139,7 +139,7 @@ source_errors="$(mktemp "${TMPDIR:-/tmp}/mb-relay-source-errors.XXXXXX")" || {
 }
 chmod 600 "$source_errors"
 trap 'rm -f "$source_errors"' EXIT
-if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh" 2>"$source_errors")"; then
+if ! source_output="$(remote_script_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh" 2>"$source_errors")"; then
   source_error="$(<"$source_errors")"
   rm -f "$source_errors"
   trap - EXIT
@@ -191,7 +191,7 @@ if ! source_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_
           emit_result blocked migration.source_inline_probe_failed "The source SSH gateway did not complete a minimal remote shell command. Confirm this account permits non-interactive shell commands."
           exit 1
         fi
-        stdin_probe="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command)" 2>/dev/null <<<'printf mb-stdin-probe=ok')" || stdin_probe=""
+        stdin_probe="$(remote_script_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command)" 2>/dev/null <<<'printf mb-stdin-probe=ok')" || stdin_probe=""
         if [[ "$stdin_probe" != mb-stdin-probe=ok ]]; then
           emit_result blocked migration.source_stdin_probe_failed "The source SSH gateway ran an inline shell command but did not complete a minimal stdin-fed bash command. Contact the host about SSH standard-input support or use a backup ZIP."
           exit 1

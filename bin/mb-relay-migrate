@@ -146,7 +146,7 @@ relay_phase() {
 log "Private relay cache: $work"
 relay_phase preflight
 mapfile -t normalization_args < <(normalization_profile_remote_args "$normalization_profile")
-source_preflight_output="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh")"
+source_preflight_output="$(remote_script_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command preflight "$source_root" "$method" "${normalization_args[@]}")" < "$ROOT_DIR/lib/remote-source.sh")"
 printf '%s\n' "$source_preflight_output"
 source_table_prefix="$(value_for "$source_preflight_output" table_prefix)"
 [[ "$source_table_prefix" =~ ^[A-Za-z0-9_]{1,40}$ ]] || die "Source database prefix is unavailable; rerun compatibility"
@@ -207,7 +207,7 @@ relay_phase database
 ssh "${source_ssh[@]}" "$source_host" "$(remote_stream_command "$(remote_bash_stdin_command export-db "$source_root" "$method")")" < "$ROOT_DIR/lib/remote-source.sh" > "$work/package/database-package/site.sql.tmp" || stream_failed "$work/package/database-package/site.sql.tmp" "Source database export failed"
 [[ -s "$work/package/database-package/site.sql.tmp" ]] || die "Empty database export"
 mv "$work/package/database-package/site.sql.tmp" "$work/package/database-package/site.sql"
-source_url="$(remote_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command get-url "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"
+source_url="$(remote_script_answer "${source_ssh[@]}" "$source_host" "$(remote_bash_stdin_command get-url "$source_root" "$method")" < "$ROOT_DIR/lib/remote-source.sh")" || die "Source URL lookup failed; retained cache: $work"
 [[ "$source_url" =~ ^https?://[^[:space:]]+$ ]] || die "Source URL unavailable; export a portable package instead"
 printf 'format=mb-wordpress-package-v1\nsource_url=%s\nsource_table_prefix=%s\ncreated_utc=%s\n' "$source_url" "$source_table_prefix" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$work/package/mb-wordpress-package-manifest"
 relay_phase transfer
