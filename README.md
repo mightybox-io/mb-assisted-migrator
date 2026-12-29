@@ -1444,3 +1444,5 @@ whose destination JSON exceeds 64 MiB runs under a 256 MiB verifier memory limit
 These local tests do not certify deployment throughput or larger upload limits.
 
 Source SSH script checks use a constant `bash -s` remote command. The collector and its framed response wrapper travel through standard input, preserving quoting through managed gateways. Host-key verification and complete response/status validation remain required. Binary transfer commands are unchanged.
+
+Preflight normalization includes up to 200 relative `unknown_component_paths` alongside the total unknown count. These are an inventory, not a safety assessment; a shorter list must be shown as incomplete. Source files are not modified by enumeration.

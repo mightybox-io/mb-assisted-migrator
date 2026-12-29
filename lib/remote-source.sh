@@ -261,6 +261,7 @@ normalization_scan() {
   local -a known_paths=()
   local -a present_rules=()
   local unknown_count=0
+  local -a unknown_paths=()
 
   case "$normalization_profile" in none|wp-engine-v1|kinsta-v1|rocket-net-v1|xcloud-v1|gridpane-v1) ;; *) fail "unsupported normalization profile" ;; esac
   for token in "${normalization_rule_tokens[@]}"; do
@@ -286,7 +287,10 @@ normalization_scan() {
       for relative_path in "${known_paths[@]}"; do
         if [[ "$item_relative" == "$relative_path" ]]; then matched=yes; break; fi
       done
-      [[ "$matched" == yes ]] || unknown_count=$((unknown_count + 1))
+      if [[ "$matched" != yes ]]; then
+        unknown_count=$((unknown_count + 1))
+        [[ ${#unknown_paths[@]} -ge 200 ]] || unknown_paths+=("$item_relative")
+      fi
     done < "$listing"
     rm -f "$listing"
   fi
@@ -299,6 +303,7 @@ normalization_scan() {
     printf 'normalization_rule_ids=\n'
   fi
   printf 'normalization_unknown_count=%s\n' "$unknown_count"
+  printf 'normalization_unknown_paths=%s\n' "$(php -n -r 'echo json_encode(array_slice($argv, 1), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);' -- "${unknown_paths[@]}")"
 }
 
 is_core_root_file() {

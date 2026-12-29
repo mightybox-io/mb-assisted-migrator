@@ -248,6 +248,7 @@ grep -q '"content_state":"clean"' <<< "$doctor_output"
 grep -q "\"profile_id\":\"$profile\"" <<< "$doctor_output"
 grep -Fq "\"rule_ids\":[\"$known_rule\"]" <<< "$doctor_output"
 grep -q "\"unknown_components_count\":$unknown_count" <<< "$doctor_output"
+php -r '$v=json_decode($argv[1],true,512,JSON_THROW_ON_ERROR); $expected=(int)$argv[2] ? ["mu-plugins/customer-mu.php"] : []; if ($v["normalization"]["unknown_component_paths"] !== $expected) exit(1);' "$doctor_output" "$unknown_count"
 test ! -e "$T/state"
 assert_source_failure() {
   local failure="$1" expected_code="$2" output
