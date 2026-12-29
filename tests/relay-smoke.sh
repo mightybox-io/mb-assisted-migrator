@@ -121,11 +121,13 @@ case "${RELAY_SOURCE_FAILURE:-}" in
 esac
 source "$GATEWAY_LIB"
 gateway "$*"
+stdin_transport=no
+if [[ "$*" == "bash -s" ]]; then stdin_transport=yes; set -- "$(cat)"; fi
 if [[ "$host" == source@test ]]; then
   case "${RELAY_SOURCE_FAILURE:-}" in
     inline_cutoff) printf 'mb-answer:\n'; exit 0 ;;
-    stdin_cutoff) if [[ "$*" == *'bash -s --'* ]]; then printf 'mb-answer:\n'; exit 0; fi ;;
-    bootstrap_cutoff) if [[ "$*" == *'bash -s -- preflight'* ]]; then printf 'mb-answer:\n'; exit 0; fi ;;
+    stdin_cutoff) if [[ "$stdin_transport" == yes || "$*" == *'bash -s --'* ]]; then printf 'mb-answer:\n'; exit 0; fi ;;
+    bootstrap_cutoff) if [[ "$*" == *'-- preflight '* ]]; then printf 'mb-answer:\n'; exit 0; fi ;;
   esac
 fi
 if [[ "$host" == source@test && -n "${RELAY_SOURCE_FAILURE:-}" && "${RELAY_SOURCE_FAILURE:-}" != stdin_cutoff && "${RELAY_SOURCE_FAILURE:-}" != bootstrap_cutoff ]]; then
@@ -754,3 +756,22 @@ grep -q '"status":"verified"' "$T/replacement.json"
 )
 
 printf 'relay smoke test passed\n'
+
+# A gateway may parse the command string again. Only bash -s crosses it;
+# quotes, positional arguments and script output must survive via stdin.
+(
+  source "$ROOT_DIR/lib/remote-answer.sh"
+  ssh() {
+    [[ "${!#}" == 'bash -s' ]] || return 97
+    bash -s
+  }
+  answer="$(remote_script_answer host "bash -s -- 'a b'" <<'SCRIPT'
+printf '%s\n' "$1"
+printf '%s\n' 'quoted "value"'
+SCRIPT
+  )"
+  [[ "$answer" == $'a b\nquoted "value"' ]] || exit 1
+  if remote_script_answer host 'bash -s -- ' <<<'echo partial; exit 7' > /dev/null 2>&1; then
+    echo 'A failed source script was accepted' >&2; exit 1
+  fi
+)

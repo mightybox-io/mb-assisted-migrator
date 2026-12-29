@@ -14,7 +14,12 @@ remote_answer() {
   # Some gateways write a banner without a trailing newline before the remote
   # command starts. Separate it from our first framed line; an unmarked banner
   # remains diagnostic output and cannot become part of the answer.
-  output="$(ssh "${@:1:$#-1}" "printf '\\n'; { ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed -u 's/^/mb-answer:/'")" || ssh_status=$?
+  local wrapper="printf '\\n'; { ( $command ); printf '\\nmb-status=%s\\n' \"\$?\"; } | sed -u 's/^/mb-answer:/'"
+  if [[ "${MB_REMOTE_SCRIPT_TRANSPORT:-}" == yes ]]; then
+    output="$(ssh "${@:1:$#-1}" 'bash -s' <<< "$wrapper")" || ssh_status=$?
+  else
+    output="$(ssh "${@:1:$#-1}" "$wrapper")" || ssh_status=$?
+  fi
   while IFS= read -r line; do
     case "$line" in
       mb-answer:mb-status=*)
@@ -72,4 +77,14 @@ remote_answer() {
 # sends it only when the command fails.
 remote_stream_command() {
   printf 'exec 3>&1; mb_errors="$( ( %s ) 2>&1 1>&3 )"; mb_status=$?; [ "$mb_status" -eq 0 ] || printf '\''%%s\\n'\'' "$mb_errors" >&2; exit "$mb_status"' "$1"
+}
+
+# Send source scripts through stdin so gateway parsers never parse the wrapper.
+remote_script_answer() {
+  local command="${!#}" script quoted
+  [[ "$command" == 'bash -s -- '* ]] || return 2
+  script="$(cat)" || return 1
+  printf -v quoted '%q' "$script"
+  command="bash -c $quoted -- ${command#bash -s -- }"
+  MB_REMOTE_SCRIPT_TRANSPORT=yes remote_answer "${@:1:$#-1}" "$command"
 }

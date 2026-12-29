@@ -1442,3 +1442,5 @@ the destination's aggregate 64 MiB JSON cap without increasing the independent
 64 MiB archive SQL or 100,000 selected-row safety bounds. A 20,000-post regression
 whose destination JSON exceeds 64 MiB runs under a 256 MiB verifier memory limit.
 These local tests do not certify deployment throughput or larger upload limits.
+
+Source SSH script checks use a constant `bash -s` remote command. The collector and its framed response wrapper travel through standard input, preserving quoting through managed gateways. Host-key verification and complete response/status validation remain required. Binary transfer commands are unchanged.
