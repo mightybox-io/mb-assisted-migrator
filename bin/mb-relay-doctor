@@ -50,7 +50,7 @@ emit_result() {
   local status="$1" reason="$2" message="$3" source_wp="${4:-unknown}" source_rsync="${5:-unknown}"
   local target_wp="${6:-unknown}" available_kb="${7:-0}" destination_content="${8:-unknown}" source_files_kb="${9:-0}"
   if [[ "$json" == yes ]]; then
-    printf '{"schema_version":1,"tool_version":"%s","status":"%s","reason_code":%s,"message":"%s","source":{"wp_cli":"%s","rsync":"%s","files_kb":%s,"permalink_mode":"%s","table_prefix":"%s"},"destination":{"wordpress":"%s","content_state":"%s","rsync":"available","available_kb":%s,"table_prefix":"%s"},"normalization":{"profile_id":"%s","rule_ids":%s,"unknown_components_count":%s}}\n' \
+    printf '{"schema_version":1,"tool_version":"%s","status":"%s","reason_code":%s,"message":"%s","source":{"wp_cli":"%s","rsync":"%s","files_kb":%s,"permalink_mode":"%s","table_prefix":"%s"},"destination":{"wordpress":"%s","content_state":"%s","rsync":"available","available_kb":%s,"table_prefix":"%s"},"normalization":{"profile_id":"%s","rule_ids":%s,"unknown_components_count":%s,"unknown_component_paths":%s}}\n' \
       "$(json_escape "$(<"$ROOT_DIR/VERSION")")" \
       "$(json_escape "$status")" \
       "$([[ -z "$reason" ]] && printf null || printf '"%s"' "$(json_escape "$reason")")" \
@@ -66,7 +66,8 @@ emit_result() {
       "$(json_escape "${target_table_prefix:-}")" \
       "$(json_escape "${normalization_profile:-none}")" \
       "$(rule_ids_json "${normalization_rule_ids:-}")" \
-      "${normalization_unknown_count:-0}"
+      "${normalization_unknown_count:-0}" \
+      "${normalization_unknown_paths:-[]}"
   else
     if [[ "$status" == ready ]]; then log "$message"; else warn "$message"; fi
   fi
@@ -237,6 +238,8 @@ source_rsync="$(value_for "$source_output" rsync)"
 source_files_kb="$(value_for "$source_output" files_kb)"
 normalization_rule_ids="$(value_for "$source_output" normalization_rule_ids)"
 normalization_unknown_count="$(value_for "$source_output" normalization_unknown_count)"
+normalization_unknown_paths="$(value_for "$source_output" normalization_unknown_paths)"
+normalization_unknown_paths="$(php -r '$v=json_decode($argv[1],true); if (!is_array($v) || !array_is_list($v) || count($v)>200) exit(1); foreach($v as $p) { if (!is_string($p) || strlen($p)>1024 || !preg_match("~^mu-plugins/[^/\\x00-\\x1f\\x7f]+$~D",$p) || in_array(substr($p,11),[".",".."])) exit(1); } echo json_encode($v,JSON_THROW_ON_ERROR);' "${normalization_unknown_paths:-[]}")" || { emit_result blocked migration.preflight_invalid_response "Invalid source component inventory."; exit 1; }
 content_files="$(value_for "$source_output" content_files)"
 content_kb="$(value_for "$source_output" content_kb)"
 database_kb="$(value_for "$source_output" database_kb)"
